@@ -36,7 +36,6 @@ load(
     "mozc_cc_test",
     "mozc_py_binary",
     "mozc_py_library",
-    "mozc_select",
 )
 load("//bazel:stubs.bzl", "bzl_library")
 
@@ -77,6 +76,25 @@ mozc_cc_library(
     ],
 )
 
+mozc_cc_test(
+    name = "data_manager_test",
+    size = "small",
+    srcs = ["data_manager_test.cc"],
+    deps = [
+        ":data_manager",
+        ":dataset_writer",
+        "//base:bits",
+        "//base:version",
+        "//base/container:serialized_string_array",
+        "//protocol:segmenter_data_cc_proto",
+        "//testing:gunit_main",
+        "@com_google_absl//absl/container:flat_hash_map",
+        "@com_google_absl//absl/status:statusor",
+        "@com_google_absl//absl/strings",
+        "@com_google_absl//absl/types:span",
+    ],
+)
+
 mozc_cc_library(
     name = "data_manager_test_base",
     testonly = True,
@@ -93,7 +111,6 @@ mozc_cc_library(
         "//base:file_stream",
         "//base:util",
         "//base/container:serialized_string_array",
-        "//base/container:tuple",
         "//converter:connector",
         "//converter:node",
         "//converter:segmenter",
@@ -274,6 +291,7 @@ mozc_cc_library(
         "//base:file_util",
         "//base:number_util",
         "//base/container:serialized_string_array",
+        "@com_google_absl//absl/algorithm:container",
         "@com_google_absl//absl/container:btree",
         "@com_google_absl//absl/log:check",
         "@com_google_absl//absl/strings",
@@ -285,6 +303,7 @@ mozc_cc_test(
     srcs = ["serialized_dictionary_test.cc"],
     deps = [
         ":serialized_dictionary",
+        "//base:bits",
         "//base/container:serialized_string_array",
         "//testing:gunit_main",
         "@com_google_absl//absl/strings",
@@ -295,19 +314,22 @@ mozc_cc_library(
     name = "pos_list_provider",
     srcs = ["pos_list_provider.cc"],
     hdrs = ["pos_list_provider.h"],
-    textual_hdrs = mozc_select(
-        android = ["//data_manager/android:pos_list.inc"],
-        client = ["//data_manager/google:pos_list.inc"],
-        default = [],
-        oss = ["//data_manager/oss:pos_list.inc"],
-        prod = ["//data_manager/google:pos_list.inc"],
-    ),
+    textual_hdrs = ["//dictionary:pos_cost_map"],
     visibility = ["//gui:__subpackages__"],
     deps = [
-        "//base:embedded_file",
-        "//base/container:serialized_string_array",
-        "@com_google_absl//absl/log",
-        "@com_google_absl//absl/strings",
+        "//protocol:user_dictionary_storage_cc_proto",
+        "@com_google_absl//absl/strings:string_view",
+    ],
+)
+
+mozc_cc_test(
+    name = "pos_list_provider_test",
+    size = "small",
+    srcs = ["pos_list_provider_test.cc"],
+    deps = [
+        ":pos_list_provider",
+        "//testing:gunit_main",
+        "@com_google_absl//absl/algorithm:container",
     ],
 )
 

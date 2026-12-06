@@ -30,6 +30,13 @@
 #ifndef MOZC_BASE_PORT_H_
 #define MOZC_BASE_PORT_H_
 
+// LINT.IfChange
+#if (defined(_MSVC_LANG) ? _MSVC_LANG : __cplusplus) < 202002L
+#error "Mozc requires C++20 or later."
+#endif  // (defined(_MSVC_LANG) ? _MSVC_LANG : __cplusplus) < 202002L
+// LINT.ThenChange(
+//     //client/client_interface.h)
+
 #ifdef __APPLE__
 #include <TargetConditionals.h>
 #endif  // __APPLE__
@@ -41,7 +48,7 @@ namespace internal {
 // PlatformType represents a mutually exclusive list of target platforms.
 enum class PlatformType {
   kWindows,   // Windows
-  kLinux,     // Linux, excluding Android (different from target_is_linux)
+  kLinux,     // Linux, excluding Android and ChromeOS
   kMacos,     // macOS
   kAndroid,   // Android
   kIos,       // iOS Devices or Simulator
@@ -117,14 +124,16 @@ constexpr bool IsWindows() {
   return internal::kTargetPlatform == internal::PlatformType::kWindows;
 }
 
-// The build target is Linux, including Android and ChromeOS.
+// The build target is Linux, including Android, ChromeOS, and non-application
+// builds.
 constexpr bool IsLinuxBase() {
   return internal::kTargetPlatform == internal::PlatformType::kLinux ||
          internal::kTargetPlatform == internal::PlatformType::kAndroid ||
          internal::kTargetPlatform == internal::PlatformType::kChromeos;
 }
 
-// The build target is Linux, excluding Android and ChromeOS.
+// The build target is Linux desktop, excluding Android, ChromeOS, and
+// non-application builds.
 constexpr bool IsLinux() {
   return internal::kTargetPlatform == internal::PlatformType::kLinux;
 }
@@ -160,16 +169,41 @@ constexpr bool IsChromeos() {
   return internal::kTargetPlatform == internal::PlatformType::kChromeos;
 }
 
+// The build target is a client application. In non-application builds,
+// IsLinuxBase() is true while specific platform predicates such as IsLinux()
+// are false.
+constexpr bool IsApplicationBuild() {
+  return true;
+}
+
+// The build target is the Dev channel.
+constexpr bool IsChannelDev() {
+#ifdef CHANNEL_DEV
+  return true;
+#else   // CHANNEL_DEV
+  return false;
+#endif  // CHANNEL_DEV
+}
+
+// The build target is an official Google Japanese Input build.
+constexpr bool IsGoogleOfficialBuild() {
+#ifdef GOOGLE_JAPANESE_INPUT_BUILD
+  return true;
+#else   // GOOGLE_JAPANESE_INPUT_BUILD
+  return false;
+#endif  // GOOGLE_JAPANESE_INPUT_BUILD
+}
+
+// The build target is a debug build (NDEBUG is not defined).
+constexpr bool IsDebugBuild() {
+#ifdef NDEBUG
+  return false;
+#else   // NDEBUG
+  return true;
+#endif  // NDEBUG
+}
+
 }  // namespace port
-
-// MSVC uses a vendor-specific attribute for [[no_unique_address]].
-// https://en.cppreference.com/w/cpp/language/attributes/no_unique_address
-#ifdef _MSC_VER
-#define MOZC_NO_UNIQUE_ADDRESS_ATTRIBUTE [[msvc::no_unique_address]]
-#else  // _MSC_VER
-#define MOZC_NO_UNIQUE_ADDRESS_ATTRIBUTE [[no_unique_address]]
-#endif  // !_MSC_VER
-
 }  // namespace mozc
 
 #endif  // MOZC_BASE_PORT_H_

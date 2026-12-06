@@ -139,8 +139,7 @@ class SystemDictionary : public DictionaryInterface {
   class ReverseLookupIndex;
   struct PredictiveLookupSearchState;
 
-  SystemDictionary(std::unique_ptr<const SystemDictionaryCodec> codec,
-                   std::unique_ptr<const DictionaryFileCodec> file_codec);
+  SystemDictionary();
 
   bool OpenDictionaryFile(bool enable_reverse_lookup_index);
 
@@ -148,9 +147,9 @@ class SystemDictionary : public DictionaryInterface {
                                           Callback* callback) const;
   void RegisterReverseLookupTokensForValue(absl::string_view value,
                                            Callback* callback) const;
-  void ScanTokens(const absl::btree_set<int>& id_set,
-                  ReverseLookupCache* cache) const;
-  void RegisterReverseLookupResults(const absl::btree_set<int>& id_set,
+  void ScanTokens(const absl::btree_set<uint32_t>& id_set,
+                  ReverseLookupCache& cache) const;
+  void RegisterReverseLookupResults(const absl::btree_set<uint32_t>& id_set,
                                     const ReverseLookupCache& cache,
                                     Callback* callback) const;
   void InitReverseLookupIndex();
@@ -170,8 +169,8 @@ class SystemDictionary : public DictionaryInterface {
   storage::louds::LoudsTrie value_trie_;
   storage::louds::BitVectorBasedArray token_array_;
   absl::Span<const uint32_t> frequent_pos_;
-  std::unique_ptr<const SystemDictionaryCodec> codec_;
-  std::unique_ptr<const DictionaryFileCodec> file_codec_;
+  const SystemDictionaryCodec codec_;
+  const DictionaryFileCodec file_codec_;
   KeyExpansionTable hiragana_expansion_table_;
   std::unique_ptr<DictionaryFile> dictionary_file_;
   mutable AtomicSharedPtr<ReverseLookupCache> reverse_lookup_cache_;

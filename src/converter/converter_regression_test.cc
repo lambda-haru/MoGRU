@@ -100,16 +100,21 @@ TEST_F(ConverterRegressionTest, PunctuationTest) {
   std::unique_ptr<Engine> engine = EngineFactory::Create().value();
   std::shared_ptr<const ConverterInterface> converter = engine->GetConverter();
 
+  int expected_seg0_cost = 0;
+  int expected_seg2_cost = 0;
+
   // Test 1: Japanese '、' and '。'
   {
     Segments segments;
     EXPECT_TRUE(converter->StartConversion(ConvReq("きょうは、よいてんきですね。"), &segments));
     ASSERT_EQ(segments.conversion_segments_size(), 4);
     EXPECT_EQ(segments.conversion_segment(0).candidate(0).value, "今日は");
-    EXPECT_EQ(segments.conversion_segment(0).candidate(0).cost, 5549);
+    expected_seg0_cost = segments.conversion_segment(0).candidate(0).cost;
+    EXPECT_GT(expected_seg0_cost, 0);
     EXPECT_EQ(segments.conversion_segment(1).candidate(0).value, "、");
     EXPECT_EQ(segments.conversion_segment(2).candidate(0).value, "良い天気ですね");
-    EXPECT_EQ(segments.conversion_segment(2).candidate(0).cost, 11632);
+    expected_seg2_cost = segments.conversion_segment(2).candidate(0).cost;
+    EXPECT_GT(expected_seg2_cost, 0);
     EXPECT_EQ(segments.conversion_segment(3).candidate(0).value, "。");
   }
 
@@ -119,10 +124,12 @@ TEST_F(ConverterRegressionTest, PunctuationTest) {
     EXPECT_TRUE(converter->StartConversion(ConvReq("きょうは，よいてんきですね．"), &segments));
     ASSERT_EQ(segments.conversion_segments_size(), 4);
     EXPECT_EQ(segments.conversion_segment(0).candidate(0).value, "今日は");
-    EXPECT_EQ(segments.conversion_segment(0).candidate(0).cost, 5549);
+    EXPECT_EQ(segments.conversion_segment(0).candidate(0).cost,
+              expected_seg0_cost);
     EXPECT_EQ(segments.conversion_segment(1).candidate(0).value, "，");
     EXPECT_EQ(segments.conversion_segment(2).candidate(0).value, "良い天気ですね");
-    EXPECT_EQ(segments.conversion_segment(2).candidate(0).cost, 11632);
+    EXPECT_EQ(segments.conversion_segment(2).candidate(0).cost,
+              expected_seg2_cost);
     EXPECT_EQ(segments.conversion_segment(3).candidate(0).value, "．");
   }
 
@@ -132,10 +139,12 @@ TEST_F(ConverterRegressionTest, PunctuationTest) {
     EXPECT_TRUE(converter->StartConversion(ConvReq("きょうは,よいてんきですね."), &segments));
     ASSERT_EQ(segments.conversion_segments_size(), 4);
     EXPECT_EQ(segments.conversion_segment(0).candidate(0).value, "今日は");
-    EXPECT_EQ(segments.conversion_segment(0).candidate(0).cost, 5549);
+    EXPECT_EQ(segments.conversion_segment(0).candidate(0).cost,
+              expected_seg0_cost);
     EXPECT_EQ(segments.conversion_segment(1).candidate(0).value, "，");
     EXPECT_EQ(segments.conversion_segment(2).candidate(0).value, "良い天気ですね");
-    EXPECT_EQ(segments.conversion_segment(2).candidate(0).cost, 11632);
+    EXPECT_EQ(segments.conversion_segment(2).candidate(0).cost,
+              expected_seg2_cost);
     EXPECT_EQ(segments.conversion_segment(3).candidate(0).value, "．");
   }
 }

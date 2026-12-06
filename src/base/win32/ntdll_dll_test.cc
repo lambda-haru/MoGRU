@@ -27,39 +27,24 @@
 // (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
 // OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
-#include "base/strings/assign.h"
+#include <windows.h>
+#include <winternl.h>
 
-#include <string>
-#include <string_view>
-#include <utility>
-
-#include "absl/strings/string_view.h"
 #include "testing/gunit.h"
 
-namespace mozc::strings {
+extern "C" NTSYSAPI NTSTATUS NTAPI RtlGetVersion(PRTL_OSVERSIONINFOW);
+
+namespace mozc::win32 {
 namespace {
 
-TEST(AssignTest, Assign) {
-  std::string s;
-  std::string value = "Mozc";
-  // Copy
-  EXPECT_EQ(Assign(s, value), value);
-  // Move
-  value = "Japanese";
-  EXPECT_EQ(Assign(s, std::move(value)), "Japanese");
-  // C String
-  EXPECT_EQ(Assign(s, "Nihongo"), "Nihongo");
-  // char
-  EXPECT_EQ(Assign(s, 'A'), "A");
-  // initializer_list
-  EXPECT_EQ(Assign(s, {'a', 'b', 'c'}), "abc");
-  // absl::string_view
-  constexpr absl::string_view kView = "日本語入力";
-  EXPECT_EQ(Assign(s, kView), kView);
-  // std::string_view (to be future proof).
-  constexpr std::string_view kStdView = "std::string_view";
-  EXPECT_EQ(Assign(s, kStdView), kStdView);
+TEST(NtdllDllTest, RtlGetVersion) {
+  RTL_OSVERSIONINFOW info = {0};
+  info.dwOSVersionInfoSize = sizeof(info);
+  const NTSTATUS status = RtlGetVersion(&info);
+  EXPECT_EQ(status, 0);
+  EXPECT_GT(info.dwMajorVersion, 0);
+  EXPECT_GT(info.dwBuildNumber, 0);
 }
 
 }  // namespace
-}  // namespace mozc::strings
+}  // namespace mozc::win32

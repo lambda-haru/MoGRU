@@ -85,6 +85,7 @@ mozc_cc_library(
     hdrs = ["flat_map.h"],
     deps = [
         ":flat_internal",
+        "@com_google_absl//absl/algorithm:container",
         "@com_google_absl//absl/base:nullability",
         "@com_google_absl//absl/types:span",
     ],
@@ -104,7 +105,7 @@ mozc_cc_library(
     name = "flat_multimap",
     hdrs = ["flat_multimap.h"],
     deps = [
-        ":flat_internal",
+        "@com_google_absl//absl/algorithm:container",
         "@com_google_absl//absl/types:span",
     ],
 )
@@ -124,6 +125,7 @@ mozc_cc_library(
     hdrs = ["flat_set.h"],
     deps = [
         ":flat_internal",
+        "@com_google_absl//absl/algorithm:container",
         "@com_google_absl//absl/types:span",
     ],
 )
@@ -144,6 +146,7 @@ mozc_cc_library(
     srcs = ["serialized_string_array.cc"],
     hdrs = ["serialized_string_array.h"],
     deps = [
+        "//base:bits",
         "//base:file_util",
         "@com_google_absl//absl/algorithm:container",
         "@com_google_absl//absl/log",
@@ -159,6 +162,7 @@ mozc_cc_test(
     srcs = ["serialized_string_array_test.cc"],
     deps = [
         ":serialized_string_array",
+        "//base:bits",
         "//testing:gunit_main",
         "@com_google_absl//absl/strings",
     ],
@@ -171,6 +175,7 @@ mozc_cc_library(
     deps = [
         "//base:util",
         "@com_google_absl//absl/container:flat_hash_map",
+        "@com_google_absl//absl/container:inlined_vector",
         "@com_google_absl//absl/log:check",
         "@com_google_absl//absl/strings",
     ],
@@ -186,6 +191,18 @@ mozc_cc_test(
         "@com_google_absl//absl/algorithm:container",
         "@com_google_absl//absl/strings",
         "@com_google_absl//absl/types:span",
+    ],
+)
+
+mozc_cc_test(
+    name = "trie_benchmark_test",
+    size = "small",
+    srcs = ["trie_benchmark_test.cc"],
+    tags = ["manual"],
+    deps = [
+        ":trie",
+        "//testing:gunit_main",
+        "@com_google_absl//absl/strings:string_view",
     ],
 )
 

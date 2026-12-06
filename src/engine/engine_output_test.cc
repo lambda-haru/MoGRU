@@ -35,6 +35,7 @@
 #include <string>
 
 #include "absl/strings/string_view.h"
+#include "base/port.h"
 #include "base/text_normalizer.h"
 #include "base/util.h"
 #include "converter/attribute.h"
@@ -381,7 +382,7 @@ TEST(EngineOutputTest, FillAllCandidateWords_Attributes) {
       converter::Attribute::USER_HISTORY_PREDICTION |
       converter::Attribute::NO_VARIANTS_EXPANSION;
   segment.mutable_candidate(3)->attributes =
-      converter::Attribute::SPELLING_CORRECTION |
+      converter::Attribute::READING_CORRECTION |
       converter::Attribute::NO_EXTRA_DESCRIPTION;
   segment.mutable_candidate(4)->attributes =
       converter::Attribute::TYPING_CORRECTION |
@@ -721,16 +722,16 @@ TEST(EngineOutputTest, FillFooter) {
   EXPECT_TRUE(output::FillFooter(commands::SUGGESTION, &candidate_window));
   EXPECT_TRUE(candidate_window.has_footer());
 
-#if defined(CHANNEL_DEV) && defined(GOOGLE_JAPANESE_INPUT_BUILD)
-  EXPECT_FALSE(candidate_window.footer().has_label());
-  EXPECT_TRUE(candidate_window.footer().has_sub_label());
-  EXPECT_EQ(candidate_window.footer().sub_label().find("build "), 0);
-#else   // CHANNEL_DEV && GOOGLE_JAPANESE_INPUT_BUILD
-  EXPECT_TRUE(candidate_window.footer().has_label());
-  EXPECT_FALSE(candidate_window.footer().has_sub_label());
-  constexpr char kLabel[] = "Tabキーで選択";
-  EXPECT_EQ(candidate_window.footer().label(), kLabel);
-#endif  // CHANNEL_DEV && GOOGLE_JAPANESE_INPUT_BUILD
+  if constexpr (port::IsChannelDev() && port::IsGoogleOfficialBuild()) {
+    EXPECT_FALSE(candidate_window.footer().has_label());
+    EXPECT_TRUE(candidate_window.footer().has_sub_label());
+    EXPECT_EQ(candidate_window.footer().sub_label().find("build "), 0);
+  } else {
+    EXPECT_TRUE(candidate_window.footer().has_label());
+    EXPECT_FALSE(candidate_window.footer().has_sub_label());
+    constexpr char kLabel[] = "Tabキーで選択";
+    EXPECT_EQ(candidate_window.footer().label(), kLabel);
+  }
 
   EXPECT_FALSE(candidate_window.footer().index_visible());
   EXPECT_FALSE(candidate_window.footer().logo_visible());
@@ -774,20 +775,23 @@ TEST(EngineOutputTest, FillFooter) {
     if (i % 2 == 0) {
       ASSERT_TRUE(candidate_window.has_footer());
       ASSERT_TRUE(candidate_window.footer().has_label());
-#if defined(__APPLE__)
-      constexpr char kDeleteInstruction[] = "control+fn+deleteで履歴から削除";
-#elif defined(OS_CHROMEOS)
-      constexpr char kDeleteInstruction[] = "ctrl+alt+backspaceで履歴から削除";
-#else   // !__APPLE__ && !OS_CHROMEOS
-      constexpr char kDeleteInstruction[] = "Ctrl+Delで履歴から削除";
-#endif  // __APPLE__ || OS_CHROMEOS
-      EXPECT_EQ(candidate_window.footer().label(), kDeleteInstruction);
-#if defined(CHANNEL_DEV) && defined(GOOGLE_JAPANESE_INPUT_BUILD)
-    } else {
+      if constexpr (port::IsAppleBase()) {
+        EXPECT_EQ(candidate_window.footer().label(),
+                  "control+fn+deleteで履歴から削除");
+      } else if constexpr (port::IsChromeos()) {
+        EXPECT_EQ(candidate_window.footer().label(),
+                  "ctrl+alt+backspaceで履歴から削除");
+      } else {
+        EXPECT_EQ(candidate_window.footer().label(), "Ctrl+Delで履歴から削除");
+      }
+    } else if constexpr (port::IsChannelDev() &&
+                         port::IsGoogleOfficialBuild()) {
       EXPECT_FALSE(candidate_window.footer().has_label());
       EXPECT_TRUE(candidate_window.footer().has_sub_label());
       EXPECT_EQ(candidate_window.footer().sub_label().find("build "), 0);
-#endif  // CHANNEL_DEV && GOOGLE_JAPANESE_INPUT_BUILD
+    } else {
+      EXPECT_FALSE(candidate_window.footer().has_label());
+      EXPECT_FALSE(candidate_window.footer().has_sub_label());
     }
   }
 }

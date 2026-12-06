@@ -49,7 +49,6 @@
 #include "absl/strings/str_cat.h"
 #include "absl/strings/string_view.h"
 #include "absl/types/span.h"
-#include "base/strings/assign.h"
 #include "base/util.h"
 #include "composer/composer.h"
 #include "composer/query.h"
@@ -204,10 +203,9 @@ class MockDataAndPredictor {
         std::make_unique<DictionaryPredictorTestPeer>(*predictor_);
   }
 
-  // Initializes predictor with the given suffix_dictionary and
-  // supplemental_model using the real aggregation pipeline.
-  void Init(std::unique_ptr<DictionaryInterface> suffix_dictionary = nullptr,
-            std::unique_ptr<engine::SupplementalModelInterface>
+  // Initializes predictor with the given supplemental_model using the real
+  // aggregation pipeline.
+  void Init(std::unique_ptr<engine::SupplementalModelInterface>
                 supplemental_model = nullptr) {
     auto dictionary = std::make_unique<MockDictionary>();
     mock_dictionary_ = dictionary.get();
@@ -224,7 +222,6 @@ class MockDataAndPredictor {
         engine::ModulesPresetBuilder()
             .PresetDictionary(std::move(dictionary))
             .PresetSingleKanjiDictionary(std::move(single_kanji_dictionary))
-            .PresetSuffixDictionary(std::move(suffix_dictionary))    // nullable
             .PresetSupplementalModel(std::move(supplemental_model))  // nullable
             .Build(std::move(data_manager));
     CHECK_OK(modules_status.status());
@@ -272,8 +269,8 @@ Result CreateResult4(absl::string_view key, absl::string_view value,
                      PredictionTypes types,
                      Token::AttributesBitfield token_attrs) {
   Result result;
-  strings::Assign(result.key, key);
-  strings::Assign(result.value, value);
+  result.key = key;
+  result.value = value;
   result.SetTypesAndTokenAttributes(types, token_attrs);
   return result;
 }
@@ -282,8 +279,8 @@ Result CreateResult5(absl::string_view key, absl::string_view value, int wcost,
                      PredictionTypes types,
                      Token::AttributesBitfield token_attrs) {
   Result result;
-  strings::Assign(result.key, key);
-  strings::Assign(result.value, value);
+  result.key = key;
+  result.value = value;
   result.wcost = wcost;
   result.SetTypesAndTokenAttributes(types, token_attrs);
   return result;
@@ -293,8 +290,8 @@ Result CreateResult6(absl::string_view key, absl::string_view value, int wcost,
                      int cost, PredictionTypes types,
                      Token::AttributesBitfield token_attrs) {
   Result result;
-  strings::Assign(result.key, key);
-  strings::Assign(result.value, value);
+  result.key = key;
+  result.value = value;
   result.wcost = wcost;
   result.cost = cost;
   result.SetTypesAndTokenAttributes(types, token_attrs);
@@ -441,18 +438,13 @@ class DictionaryPredictorTest : public testing::TestWithTempUserProfile {
   }
 
   static std::unique_ptr<MockDataAndPredictor> CreatePredictorWithMockData(
-      std::unique_ptr<DictionaryInterface> suffix_dictionary,
-      std::unique_ptr<engine::SupplementalModelInterface> supplemental_model) {
+      std::unique_ptr<engine::SupplementalModelInterface> supplemental_model =
+          nullptr) {
     auto ret = std::make_unique<MockDataAndPredictor>();
-    ret->Init(std::move(suffix_dictionary), std::move(supplemental_model));
+    ret->Init(std::move(supplemental_model));
     AddWordsToMockDic(ret->mutable_dictionary());
     AddDefaultImplToMockRealtimeDecoder(ret->mutable_realtime_decoder());
     return ret;
-  }
-
-  static std::unique_ptr<MockDataAndPredictor> CreatePredictorWithMockData() {
-    return CreatePredictorWithMockData(/*suffix dictionary=*/nullptr,
-                                       /*supplemental_model=*/nullptr);
   }
 
   static void AddWordsToMockDic(MockDictionary* mock) {
@@ -522,7 +514,7 @@ class DictionaryPredictorTest : public testing::TestWithTempUserProfile {
             {
                 {"かぷりちょーざ", "カプリチョーザ"},
             },
-            Token::SPELLING_CORRECTION});
+            Token::READING_CORRECTION});
 
     // user dictionary entry
     EXPECT_CALL(*mock, LookupPredictive(StrEq("ゆーざー"), _, _))
@@ -619,7 +611,7 @@ TEST_F(DictionaryPredictorTest, RemoveMissSpelledCandidates) {
   {
     std::vector<Result> results = {
         CreateResult4("ばっく", "バッグ", prediction::UNIGRAM,
-                      Token::SPELLING_CORRECTION),
+                      Token::READING_CORRECTION),
         CreateResult4("ばっぐ", "バッグ", prediction::UNIGRAM, Token::NONE),
         CreateResult4("ばっく", "バッく", prediction::UNIGRAM, Token::NONE),
     };
@@ -637,7 +629,7 @@ TEST_F(DictionaryPredictorTest, RemoveMissSpelledCandidates) {
   {
     std::vector<Result> results = {
         CreateResult4("ばっく", "バッグ", prediction::UNIGRAM,
-                      Token::SPELLING_CORRECTION),
+                      Token::READING_CORRECTION),
         CreateResult4("てすと", "テスト", prediction::UNIGRAM, Token::NONE),
     };
     DictionaryPredictorTestPeer::RemoveMissSpelledCandidates(
@@ -652,7 +644,7 @@ TEST_F(DictionaryPredictorTest, RemoveMissSpelledCandidates) {
   {
     std::vector<Result> results = {
         CreateResult4("ばっく", "バッグ", prediction::UNIGRAM,
-                      Token::SPELLING_CORRECTION),
+                      Token::READING_CORRECTION),
         CreateResult4("ばっく", "バック", prediction::UNIGRAM, Token::NONE),
     };
     DictionaryPredictorTestPeer::RemoveMissSpelledCandidates(
@@ -665,7 +657,7 @@ TEST_F(DictionaryPredictorTest, RemoveMissSpelledCandidates) {
   {
     std::vector<Result> results = {
         CreateResult4("ばっく", "バッグ", prediction::UNIGRAM,
-                      Token::SPELLING_CORRECTION),
+                      Token::READING_CORRECTION),
         CreateResult4("ばっく", "バック", prediction::UNIGRAM, Token::NONE),
     };
     DictionaryPredictorTestPeer::RemoveMissSpelledCandidates(
@@ -821,7 +813,7 @@ TEST_F(DictionaryPredictorTest, SuggestSpellingCorrection) {
   EXPECT_CALL(*aggregator, AggregateResultsForDesktop(_))
       .WillOnce(Return(std::vector<Result>{
           CreateResult5("あぼがど", "アボカド", 500, prediction::UNIGRAM,
-                        Token::SPELLING_CORRECTION),
+                        Token::READING_CORRECTION),
           CreateResult5("あぼがど", "アボガド", 500, prediction::UNIGRAM,
                         Token::NONE)}));
 
@@ -840,7 +832,7 @@ TEST_F(DictionaryPredictorTest, DoNotSuggestSpellingCorrectionBeforeMismatch) {
   EXPECT_CALL(*aggregator, AggregateResultsForDesktop(_))
       .WillOnce(Return(std::vector<Result>{
           CreateResult5("あぼがど", "アボカド", 500, prediction::UNIGRAM,
-                        Token::SPELLING_CORRECTION),
+                        Token::READING_CORRECTION),
           CreateResult5("あぼがど", "アボガド", 500, prediction::UNIGRAM,
                         Token::NONE),
       }));
@@ -850,6 +842,22 @@ TEST_F(DictionaryPredictorTest, DoNotSuggestSpellingCorrectionBeforeMismatch) {
   const std::vector<Result> results = predictor.Predict(convreq);
 
   EXPECT_FALSE(FindCandidateByValue(results, "アボカド"));
+
+  // Also verify on mobile (mixed conversion) that predictive
+  // READING_CORRECTION is removed before reaching the misspelled position.
+  request_test_util::FillMobileRequest(request_.get());
+  EXPECT_CALL(*aggregator, AggregateResultsForMixedConversion(_))
+      .WillOnce(Return(std::vector<Result>{
+          CreateResult5("あぼがど", "アボカド", 500, prediction::UNIGRAM,
+                        Token::READING_CORRECTION),
+          CreateResult5("あぼがど", "アボガド", 500, prediction::UNIGRAM,
+                        Token::NONE),
+      }));
+  const ConversionRequest mobile_convreq =
+      CreateConversionRequest(ConversionRequest::PREDICTION, "あぼが");
+  const std::vector<Result> mobile_results = predictor.Predict(mobile_convreq);
+  EXPECT_FALSE(FindCandidateByValue(mobile_results, "アボカド"));
+  EXPECT_TRUE(FindCandidateByValue(mobile_results, "アボガド"));
 }
 
 TEST_F(DictionaryPredictorTest, MobileZeroQuery) {
@@ -993,13 +1001,13 @@ TEST_F(DictionaryPredictorTest, PropagateAttributes) {
     EXPECT_EQ(c.inner_segment_boundary.size(), 2);
   }
   {
-    // SPELLING_CORRECTION
+    // READING_CORRECTION
     Result result = CreateResult5("てすと", "SPELLING_CORRECTION", 300, UNIGRAM,
-                                  Token::SPELLING_CORRECTION);
+                                  Token::READING_CORRECTION);
 
     EXPECT_TRUE(get_top_result(result, UNIGRAM, &c));
     EXPECT_EQ(c.value, "SPELLING_CORRECTION");
-    EXPECT_EQ(c.GetBehavioralAttributes(), Attribute::SPELLING_CORRECTION);
+    EXPECT_EQ(c.GetBehavioralAttributes(), Attribute::READING_CORRECTION);
   }
   {
     // TYPING_CORRECTION
@@ -1727,6 +1735,54 @@ TEST_F(DictionaryPredictorTest, AggregateTypingCorrectedResultsTest) {
   }
 }
 
+TEST_F(DictionaryPredictorTest, AggregateTypingCorrectedResultsMinKeyLength) {
+  auto supplemental_model = std::make_unique<engine::MockSupplementalModel>();
+  // CorrectComposition is called only when the key is long enough.
+  EXPECT_CALL(*supplemental_model, CorrectComposition(_))
+      .WillOnce(Return(std::vector<TypeCorrectedQuery>{
+          {"とうきょう", TypeCorrectedQuery::COMPLETION}}))
+      .WillOnce(Return(std::vector<TypeCorrectedQuery>{
+          {"とう", TypeCorrectedQuery::CORRECTION}}))
+      .WillOnce(Return(std::vector<TypeCorrectedQuery>{
+          {"とうきょう", TypeCorrectedQuery::COMPLETION}}));
+  auto data_and_predictor =
+      std::make_unique<MockDataAndPredictor>(std::move(supplemental_model));
+  EXPECT_CALL(*data_and_predictor->mutable_realtime_decoder(), Decode(_))
+      .WillRepeatedly(MockRealtimeDecoder::DecodeImpl);
+
+  config_->set_use_typing_correction(true);
+
+  DictionaryPredictorTestPeer predictor_peer =
+      data_and_predictor->predictor_peer();
+  auto aggregate = [&](absl::string_view key) {
+    return predictor_peer.AggregateTypingCorrectedResultsForMixedConversion(
+        CreateConversionRequest(ConversionRequest::PREDICTION, key));
+  };
+  auto set_min_key_length = [&](int length) {
+    request_->mutable_decoder_experiment_params()
+        ->set_typing_correction_min_key_length(length);
+  };
+
+  // Keys shorter than 3 characters are not corrected by default.
+  EXPECT_TRUE(aggregate("とあ").empty());
+
+  // Zero or negative values fall back to the default.
+  set_min_key_length(-1);
+  EXPECT_TRUE(aggregate("とあ").empty());
+
+  // Keys shorter than the minimum length are not corrected.
+  set_min_key_length(4);
+  EXPECT_TRUE(aggregate("とあき").empty());
+
+  set_min_key_length(2);
+  // Completions are not used for the keys shorter than 3 characters.
+  EXPECT_TRUE(aggregate("とあ").empty());
+  // Corrections are used for the keys shorter than 3 characters.
+  EXPECT_FALSE(aggregate("とあ").empty());
+  // Completions are used for the keys of 3 characters or longer.
+  EXPECT_FALSE(aggregate("とあき").empty());
+}
+
 TEST_F(DictionaryPredictorTest, Rescoring) {
   auto supplemental_model = std::make_unique<engine::MockSupplementalModel>();
   EXPECT_CALL(*supplemental_model, RescoreResults(_, _))
@@ -2046,8 +2102,8 @@ TEST_F(DictionaryPredictorTest, FilterNwpSuffixCandidates) {
     std::vector<Result> results;
     {
       Result result;
-      strings::Assign(result.key, "てすと");
-      strings::Assign(result.value, "テスト");
+      result.key = "てすと";
+      result.value = "テスト";
       result.attributes = prediction::SUFFIX;
       result.cost = 1000;
       result.lid = data_and_predictor->pos_matcher().GetGeneralNounId();
@@ -2695,16 +2751,15 @@ TEST_F(DictionaryPredictorTest, LookupUnigramCandidateForMixedConversion) {
     predictor_peer.AggregateUnigram(convreq, &results, &min_unigram_key_len);
 
     // Check if "aaa" is not filtered.
-    auto iter =
-        std::find_if(results.begin(), results.end(), [&](const Result& res) {
-          return res.key == kHiraganaA && res.value == "aaa" &&
-                 is_user_dictionary_result(res);
-        });
+    auto iter = absl::c_find_if(results, [&](const Result& res) {
+      return res.key == kHiraganaA && res.value == "aaa" &&
+             is_user_dictionary_result(res);
+    });
     EXPECT_NE(results.end(), iter);
 
     // "bbb" is looked up from input "あ" but it will be filtered because it is
     // from user dictionary with unknown POS ID.
-    iter = std::find_if(results.begin(), results.end(), [&](const Result& res) {
+    iter = absl::c_find_if(results, [&](const Result& res) {
       return res.key == kHiraganaAA && res.value == "bbb" &&
              is_user_dictionary_result(res);
     });
@@ -2723,16 +2778,15 @@ TEST_F(DictionaryPredictorTest, LookupUnigramCandidateForMixedConversion) {
     predictor_peer.AggregateUnigram(convreq, &results, &min_unigram_key_len);
 
     // Check if "aaa" is not found as its key is あ.
-    auto iter =
-        std::find_if(results.begin(), results.end(), [&](const Result& res) {
-          return res.key == kHiraganaA && res.value == "aaa" &&
-                 is_user_dictionary_result(res);
-        });
+    auto iter = absl::c_find_if(results, [&](const Result& res) {
+      return res.key == kHiraganaA && res.value == "aaa" &&
+             is_user_dictionary_result(res);
+    });
     EXPECT_EQ(iter, results.end());
 
     // Unlike the above case for "あ", "bbb" is now found because input key is
     // exactly "ああ".
-    iter = std::find_if(results.begin(), results.end(), [&](const Result& res) {
+    iter = absl::c_find_if(results, [&](const Result& res) {
       return res.key == kHiraganaAA && res.value == "bbb" &&
              is_user_dictionary_result(res);
     });
@@ -3158,147 +3212,6 @@ TEST_F(DictionaryPredictorTest, AggregateRealtimeConversion) {
   }
 }
 
-namespace {
-struct SimpleSuffixToken {
-  absl::string_view key;
-  absl::string_view value;
-};
-
-const SimpleSuffixToken kSuffixTokens[] = {{"いか", "以下"}};
-
-class TestSuffixDictionary : public DictionaryInterface {
- public:
-  TestSuffixDictionary() = default;
-  ~TestSuffixDictionary() override = default;
-
-  bool HasKey(absl::string_view value) const override { return false; }
-
-  bool HasValue(absl::string_view value) const override { return false; }
-
-  void LookupPredictive(absl::string_view key, const ConversionOptions& options,
-                        Callback* callback) const override {
-    Token token;
-    for (size_t i = 0; i < std::size(kSuffixTokens); ++i) {
-      const SimpleSuffixToken& suffix_token = kSuffixTokens[i];
-      if (!key.empty() && !suffix_token.key.starts_with(key)) {
-        continue;
-      }
-      switch (callback->OnKey(suffix_token.key)) {
-        case Callback::TRAVERSE_DONE:
-          return;
-        case Callback::TRAVERSE_NEXT_KEY:
-          continue;
-        case Callback::TRAVERSE_CULL:
-          LOG(FATAL) << "Culling is not supported.";
-          break;
-        default:
-          break;
-      }
-      token.key = suffix_token.key;
-      token.value = suffix_token.value;
-      token.cost = 1000;
-      token.lid = token.rid = 0;
-      if (callback->OnToken(token.key, token.key, token) ==
-          Callback::TRAVERSE_DONE) {
-        break;
-      }
-    }
-  }
-
-  void LookupPrefix(absl::string_view key, const ConversionOptions& options,
-                    Callback* callback) const override {}
-
-  void LookupExact(absl::string_view key, const ConversionOptions& options,
-                   Callback* callback) const override {}
-
-  void LookupReverse(absl::string_view str, const ConversionOptions& options,
-                     Callback* callback) const override {}
-};
-
-}  // namespace
-
-TEST_F(DictionaryPredictorTest, AggregateSuffixPrediction) {
-  auto data_and_predictor = std::make_unique<MockDataAndPredictor>();
-  data_and_predictor->Init(std::make_unique<TestSuffixDictionary>(), nullptr);
-
-  const DictionaryPredictorTestPeer& predictor_peer =
-      data_and_predictor->predictor_peer();
-
-  request_->set_zero_query_suggestion(true);
-
-  // history is "グーグル"
-  constexpr absl::string_view kHistoryKey = "ぐーぐる";
-  constexpr absl::string_view kHistoryValue = "グーグル";
-
-  // Since SuffixDictionary only returns for key "い", the result
-  // should be empty for "あ".
-  std::vector<Result> results;
-  InitHistory(kHistoryKey, kHistoryValue);
-  const ConversionRequest convreq1 = CreateSuggestionConversionRequest("あ");
-  predictor_peer.AggregateZeroQuery(convreq1, &results);
-  EXPECT_TRUE(results.empty());
-
-  // Candidates generated by AggregateSuffixPrediction from nonempty
-  // key should have SUFFIX type.
-  results.clear();
-  InitHistory(kHistoryKey, kHistoryValue);
-  composer_->Reset();
-  const ConversionRequest convreq2 = CreateSuggestionConversionRequest("い");
-  predictor_peer.AggregateZeroQuery(convreq2, &results);
-  EXPECT_FALSE(results.empty());
-  EXPECT_TRUE(GetMergedTypes(results) & SUFFIX);
-  for (const auto& result : results) {
-    EXPECT_EQ(result.GetPredictionTypesForTesting(), SUFFIX);
-  }
-}
-
-TEST_F(DictionaryPredictorTest, AggregateZeroQuerySuffixPrediction) {
-  auto data_and_predictor = std::make_unique<MockDataAndPredictor>();
-  data_and_predictor->Init(std::make_unique<TestSuffixDictionary>(), nullptr);
-
-  const DictionaryPredictorTestPeer& predictor_peer =
-      data_and_predictor->predictor_peer();
-  request_test_util::FillMobileRequest(request_.get());
-
-  // history is "グーグル"
-  constexpr absl::string_view kHistoryKey = "ぐーぐる";
-  constexpr absl::string_view kHistoryValue = "グーグル";
-
-  InitHistory(kHistoryKey, kHistoryValue);
-
-  {
-    std::vector<Result> results;
-
-    // Candidates generated by AggregateZeroQuerySuffixPrediction should
-    // have SUFFIX type.
-    const ConversionRequest convreq =
-        CreateSuggestionConversionRequest("", false /* init_composer */);
-    predictor_peer.AggregateZeroQuery(convreq, &results);
-    EXPECT_FALSE(results.empty());
-    for (size_t i = 0; i < results.size(); ++i) {
-      EXPECT_EQ(results[i].GetPredictionTypesForTesting(), SUFFIX);
-    }
-  }
-  {
-    // If the feature is disabled and `results` is nonempty, nothing should be
-    // generated.
-    request_->mutable_decoder_experiment_params()
-        ->set_disable_zero_query_suffix_prediction(true);
-    std::vector<Result> results = {Result()};
-    const ConversionRequest convreq = CreateSuggestionConversionRequest("");
-    predictor_peer.AggregateZeroQuery(convreq, &results);
-    EXPECT_EQ(results.size(), 1);
-  }
-  {
-    // Suffix entries should be aggregated for handwriting
-    request_->set_is_handwriting(true);
-    std::vector<Result> results = {Result()};
-    const ConversionRequest convreq = CreateSuggestionConversionRequest("");
-    predictor_peer.AggregateZeroQuery(convreq, &results);
-    EXPECT_FALSE(results.empty());
-  }
-}
-
 struct EnglishPredictionTestEntry {
   std::string name;
   transliteration::TransliterationType input_mode;
@@ -3337,7 +3250,7 @@ TEST_P(AggregateEnglishPredictionTest, AggregateEnglishPrediction) {
     values.insert(result.value);
   }
   for (const auto& expected_value : entry.expected_values) {
-    EXPECT_TRUE(values.find(expected_value) != values.end())
+    EXPECT_TRUE(values.contains(expected_value))
         << expected_value << " isn't in the results";
   }
 }
@@ -3406,8 +3319,7 @@ TEST_F(DictionaryPredictorTest, AggregateExtendedTypeCorrectingPrediction) {
   EXPECT_CALL(*mock, CorrectComposition(_)).WillOnce(Return(expected));
 
   std::unique_ptr<MockDataAndPredictor> data_and_predictor =
-      CreatePredictorWithMockData(/*suffix dictionary=*/nullptr,
-                                  std::move(mock));
+      CreatePredictorWithMockData(std::move(mock));
   const DictionaryPredictorTestPeer& predictor_peer =
       data_and_predictor->predictor_peer();
 
@@ -3441,8 +3353,7 @@ TEST_F(DictionaryPredictorTest,
   EXPECT_CALL(*mock, CorrectComposition(_)).WillOnce(Return(expected));
 
   std::unique_ptr<MockDataAndPredictor> data_and_predictor =
-      CreatePredictorWithMockData(nullptr /* suffix_dictionary */,
-                                  std::move(mock));
+      CreatePredictorWithMockData(std::move(mock));
   const DictionaryPredictorTestPeer& predictor_peer =
       data_and_predictor->predictor_peer();
 
@@ -3466,8 +3377,7 @@ TEST_F(DictionaryPredictorTest,
   expected = {TypeCorrectedQuery{"ふつか", TypeCorrectedQuery::CORRECTION}};
   auto mock2 = std::make_unique<engine::MockSupplementalModel>();
   EXPECT_CALL(*mock2, CorrectComposition(_)).WillOnce(Return(expected));
-  data_and_predictor = CreatePredictorWithMockData(
-      nullptr /* suffix_dictionary */, std::move(mock2));
+  data_and_predictor = CreatePredictorWithMockData(std::move(mock2));
   EXPECT_CALL(*data_and_predictor->mutable_realtime_decoder(), Decode(_))
       .WillOnce([](const ConversionRequest& req) {
         Result result;
@@ -3505,8 +3415,7 @@ TEST_F(DictionaryPredictorTest,
   EXPECT_CALL(*mock, CorrectComposition(_)).WillRepeatedly(Return(expected));
 
   std::unique_ptr<MockDataAndPredictor> data_and_predictor =
-      CreatePredictorWithMockData(nullptr /* suffix_dictionary */,
-                                  std::move(mock));
+      CreatePredictorWithMockData(std::move(mock));
   const DictionaryPredictorTestPeer& predictor_peer =
       data_and_predictor->predictor_peer();
 
@@ -3606,7 +3515,8 @@ TEST_F(DictionaryPredictorTest, TriggerNumberZeroQuerySuggestion) {
     const ConversionRequest convreq =
         CreateSuggestionConversionRequest("", false /* init composer */);
     predictor_peer.AggregateZeroQuery(convreq, &results);
-    EXPECT_FALSE(results.empty());
+    EXPECT_EQ(results.empty(), !test_case.expected_result)
+        << test_case.history_value;
 
     bool found = false;
     for (auto it = results.begin(); it != results.end(); ++it) {
@@ -3692,7 +3602,8 @@ TEST_F(DictionaryPredictorTest, TriggerZeroQuerySuggestion) {
     const ConversionRequest convreq =
         CreateSuggestionConversionRequest("", false /* init_composer */);
     predictor_peer.AggregateZeroQuery(convreq, &results);
-    EXPECT_FALSE(results.empty());
+    EXPECT_EQ(results.empty(), test_case.expected_rank < 0)
+        << test_case.history_value;
 
     int rank = -1;
     for (size_t i = 0; i < results.size(); ++i) {
@@ -3856,7 +3767,7 @@ TEST_F(DictionaryPredictorTest, RealtimeConversionWithSpellingCorrection) {
   predictor_peer.AggregateUnigram(convreq1, &results, &min_unigram_key_len);
   ASSERT_FALSE(results.empty());
   EXPECT_TRUE(results[0].attributes &
-              Attribute::SPELLING_CORRECTION);  // From unigram
+              Attribute::READING_CORRECTION);  // From unigram
 
   results.clear();
 
@@ -3871,7 +3782,7 @@ TEST_F(DictionaryPredictorTest, RealtimeConversionWithSpellingCorrection) {
     result.key = kKeyWithDe;
     result.value = kExpectedSuggestionValueWithDe;
     result.attributes =
-        Attribute::REALTIME_CONVERSION | Attribute::SPELLING_CORRECTION;
+        Attribute::REALTIME_CONVERSION | Attribute::READING_CORRECTION;
     EXPECT_CALL(*realtime_decoder,
                 Decode(Truly([&kKeyWithDe](const ConversionRequest& request) {
                   return request.key() == kKeyWithDe;
@@ -3884,7 +3795,7 @@ TEST_F(DictionaryPredictorTest, RealtimeConversionWithSpellingCorrection) {
   predictor_peer.AggregateRealtime(convreq2, 1, false, &results);
   EXPECT_EQ(results.size(), 1);
   EXPECT_EQ(results[0].GetPredictionTypesForTesting(), REALTIME);
-  EXPECT_NE(0, (results[0].attributes & Attribute::SPELLING_CORRECTION));
+  EXPECT_NE(0, (results[0].attributes & Attribute::READING_CORRECTION));
   EXPECT_EQ(results[0].value, kExpectedSuggestionValueWithDe);
 }
 
@@ -4031,12 +3942,22 @@ TEST_F(DictionaryPredictorTest, NumberDecoderCandidates) {
       CreatePredictionConversionRequest("よんじゅうごかい");
   const std::vector<Result> results =
       predictor_peer.AggregateResultsForTesting(convreq);
-  const auto& result =
-      std::find_if(results.begin(), results.end(),
-                   [](Result r) { return r.value == "45" && !r.removed; });
+  const auto result = absl::c_find_if(
+      results, [](const Result& r) { return r.value == "45" && !r.removed; });
   ASSERT_NE(result, results.end());
   EXPECT_TRUE(result->attributes & Attribute::PARTIALLY_KEY_CONSUMED);
   EXPECT_TRUE(result->attributes & Attribute::NO_SUGGEST_LEARNING);
+
+  // The counter suffix candidate "45回" consumes the whole key and survives
+  // aggregation with the counter suffix POS.
+  const auto counter_result = absl::c_find_if(
+      results, [](const Result& r) { return r.value == "45回" && !r.removed; });
+  ASSERT_NE(counter_result, results.end());
+  EXPECT_EQ(counter_result->key, "よんじゅうごかい");
+  EXPECT_FALSE(counter_result->attributes & Attribute::PARTIALLY_KEY_CONSUMED);
+  EXPECT_TRUE(counter_result->attributes & Attribute::NO_SUGGEST_LEARNING);
+  EXPECT_EQ(counter_result->rid,
+            data_and_predictor->pos_matcher().GetCounterSuffixWordId());
 }
 
 TEST_F(DictionaryPredictorTest, DoNotPredictNoisyNumberEntries) {
@@ -4370,34 +4291,90 @@ TEST_F(DictionaryPredictorTest, AggregateZeroQueryWithPrecedingText) {
   EXPECT_TRUE(FindCandidateByValue(results, "gmail.com"));
 }
 
-TEST_F(DictionaryPredictorTest, ZeroQuerySuffixSkipWithoutHistory) {
+TEST_F(DictionaryPredictorTest, RemoveMissSpelledCandidatesOnMobile) {
   auto data_and_predictor = std::make_unique<MockDataAndPredictor>();
-  data_and_predictor->Init(std::make_unique<TestSuffixDictionary>(), nullptr);
-
-  const DictionaryPredictorTestPeer& predictor_peer =
-      data_and_predictor->predictor_peer();
+  const DictionaryPredictor& predictor = data_and_predictor->predictor();
   request_test_util::FillMobileRequest(request_.get());
 
-  // rid == 0, so suffix dictionary should be skipped.
-  InitHistory("key", "value", 0);
-  request_->set_zero_query_suggestion(true);
+  MockAggregator* aggregator = data_and_predictor->mutable_aggregator();
+  // When typing correction generates the same value ("ビッグバン"), the
+  // READING_CORRECTION candidate is removed so typing correction takes
+  // precedence, while literal same-key candidates ("ビックバン") are kept.
+  EXPECT_CALL(*aggregator, AggregateResultsForMixedConversion(_))
+      .WillOnce(Return(std::vector<Result>{
+          CreateResult5("びっくばん", "ビックバン", 7800, prediction::UNIGRAM,
+                        Token::NONE),
+          CreateResult5("びっくばん", "ビッグバン", 8200, prediction::UNIGRAM,
+                        Token::READING_CORRECTION),
+          CreateResult5("びっぐばん", "ビッグバン", 7000,
+                        prediction::REALTIME | prediction::TYPING_CORRECTION,
+                        Token::NONE),
+          CreateResult5("びっぐばん", "ビッグバン", 7000,
+                        prediction::UNIGRAM | prediction::TYPING_CORRECTION,
+                        Token::NONE),
+          CreateResult5("びっぐまん", "ビッグマン", 9000,
+                        prediction::UNIGRAM | prediction::TYPING_CORRECTION,
+                        Token::NONE),
+      }));
 
-  commands::Context context;
-  context.set_preceding_text("東京");
+  const ConversionRequest convreq =
+      CreateConversionRequest(ConversionRequest::PREDICTION, "びっくばん");
+  const std::vector<Result> results = predictor.Predict(convreq);
+  ASSERT_EQ(results.size(), 3);
+  EXPECT_EQ(results[0].key, "びっぐばん");
+  EXPECT_EQ(results[0].value, "ビッグバン");
+  EXPECT_EQ(results[0].cost, 7000);
+  EXPECT_FALSE(results[0].attributes & Attribute::READING_CORRECTION);
+  EXPECT_TRUE(results[0].attributes & Attribute::TYPING_CORRECTION);
+  EXPECT_EQ(results[1].key, "びっくばん");
+  EXPECT_EQ(results[1].value, "ビックバン");
+  EXPECT_EQ(results[2].key, "びっぐまん");
+  EXPECT_EQ(results[2].value, "ビッグマン");
 
-  ConversionRequest convreq = ConversionRequestBuilder()
-                                  .SetComposer(*composer_)
-                                  .SetRequest(*request_)
-                                  .SetConfig(*config_)
-                                  .SetContext(context)
-                                  .SetKey("")
-                                  .Build();
+  // When typing correction does NOT generate the corrected candidate (e.g.,
+  // voiced-to-unvoiced "びっぐかめら" -> "ビックカメラ" or transposition
+  // "しゅみれーしょん" -> "シミュレーション"), both the literal candidate and
+  // the READING_CORRECTION candidate are preserved on mobile (even if an
+  // already-removed candidate shares the same value).
+  Result removed_same_value = CreateResult5(
+      "びっくかめら", "ビックカメラ", 7000, prediction::UNIGRAM, Token::NONE);
+  removed_same_value.removed = true;
+  EXPECT_CALL(*aggregator, AggregateResultsForMixedConversion(_))
+      .WillOnce(Return(std::vector<Result>{
+          CreateResult5("びっぐかめら", "ビッグカメラ", 7500,
+                        prediction::UNIGRAM, Token::NONE),
+          CreateResult5("びっぐかめら", "ビックカメラ", 7814,
+                        prediction::UNIGRAM, Token::READING_CORRECTION),
+          removed_same_value,
+      }));
+  const ConversionRequest convreq2 =
+      CreateConversionRequest(ConversionRequest::PREDICTION, "びっぐかめら");
+  const std::vector<Result> results2 = predictor.Predict(convreq2);
+  ASSERT_EQ(results2.size(), 2);
+  EXPECT_EQ(results2[0].key, "びっぐかめら");
+  EXPECT_EQ(results2[0].value, "ビッグカメラ");
+  EXPECT_FALSE(results2[0].attributes & Attribute::READING_CORRECTION);
+  EXPECT_EQ(results2[1].key, "びっぐかめら");
+  EXPECT_EQ(results2[1].value, "ビックカメラ");
+  EXPECT_TRUE(results2[1].attributes & Attribute::READING_CORRECTION);
 
-  std::vector<Result> results;
-  predictor_peer.AggregateZeroQuery(convreq, &results);
-
-  // results should NOT have candidates from TestSuffixDictionary ("以下")
-  EXPECT_FALSE(FindCandidateByValue(results, "以下"));
+  EXPECT_CALL(*aggregator, AggregateResultsForMixedConversion(_))
+      .WillOnce(Return(std::vector<Result>{
+          CreateResult5("しゅみれーしょん", "シュミレーション", 6015,
+                        prediction::UNIGRAM, Token::NONE),
+          CreateResult5("しゅみれーしょん", "シミュレーション", 6175,
+                        prediction::UNIGRAM, Token::READING_CORRECTION),
+      }));
+  const ConversionRequest convreq3 = CreateConversionRequest(
+      ConversionRequest::PREDICTION, "しゅみれーしょん");
+  const std::vector<Result> results3 = predictor.Predict(convreq3);
+  ASSERT_EQ(results3.size(), 2);
+  EXPECT_EQ(results3[0].key, "しゅみれーしょん");
+  EXPECT_EQ(results3[0].value, "シュミレーション");
+  EXPECT_FALSE(results3[0].attributes & Attribute::READING_CORRECTION);
+  EXPECT_EQ(results3[1].key, "しゅみれーしょん");
+  EXPECT_EQ(results3[1].value, "シミュレーション");
+  EXPECT_TRUE(results3[1].attributes & Attribute::READING_CORRECTION);
 }
 
 }  // namespace

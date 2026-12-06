@@ -55,6 +55,7 @@
 #include "absl/log/check.h"
 #include "absl/strings/string_view.h"
 #include "absl/types/span.h"
+#include "base/port.h"
 #include "base/util.h"
 #include "composer/composer.h"
 #include "composer/table.h"
@@ -520,7 +521,7 @@ TEST_F(EngineConverterTest, ConvertWithSpellingCorrection) {
     FillT13Ns(&segments, composer_.get());
     segments.mutable_conversion_segment(0)->mutable_candidate(0)->attributes |=
 
-        converter::Attribute::SPELLING_CORRECTION;
+        converter::Attribute::READING_CORRECTION;
     EXPECT_CALL(*mock_converter, StartConversion(_, _))
         .WillOnce(DoAll(SetArgPointee<1>(segments), Return(true)));
   }
@@ -2082,13 +2083,13 @@ TEST_F(EngineConverterTest, SuggestAndPredict) {
     EXPECT_TRUE(output.has_preedit());
     EXPECT_TRUE(output.has_candidate_window());
     EXPECT_TRUE(output.candidate_window().has_footer());
-#if defined(CHANNEL_DEV) && defined(GOOGLE_JAPANESE_INPUT_BUILD)
-    EXPECT_FALSE(output.candidate_window().footer().has_label());
-    EXPECT_TRUE(output.candidate_window().footer().has_sub_label());
-#else   // CHANNEL_DEV && GOOGLE_JAPANESE_INPUT_BUILD
-    EXPECT_TRUE(output.candidate_window().footer().has_label());
-    EXPECT_FALSE(output.candidate_window().footer().has_sub_label());
-#endif  // CHANNEL_DEV && GOOGLE_JAPANESE_INPUT_BUILD
+    if constexpr (port::IsChannelDev() && port::IsGoogleOfficialBuild()) {
+      EXPECT_FALSE(output.candidate_window().footer().has_label());
+      EXPECT_TRUE(output.candidate_window().footer().has_sub_label());
+    } else {
+      EXPECT_TRUE(output.candidate_window().footer().has_label());
+      EXPECT_FALSE(output.candidate_window().footer().has_sub_label());
+    }
     EXPECT_FALSE(output.candidate_window().footer().index_visible());
     EXPECT_FALSE(output.candidate_window().footer().logo_visible());
 
@@ -2843,10 +2844,6 @@ TEST_F(EngineConverterTest, Clone) {
   auto mock_converter = std::make_shared<MockConverter>();
   EngineConverter src(mock_converter, request_, config_);
 
-  const std::string kKamabokono = "かまぼこの";
-  const std::string kInbou = "いんぼう";
-  const std::string kInbouKanji = "陰謀";
-
   {  // create source converter
     Segments segments;
     SetKamaboko(&segments);
@@ -3070,18 +3067,19 @@ TEST_F(EngineConverterTest, Issue1981020) {
       .WillOnce(SaveArgPointee<1>(&segments));
   converter.CommitPreedit(*composer_, Context::default_instance());
 
-#ifdef _WIN32
-  // "～～～～" U+FF5E * 4
-  const std::string fullwidth_tilde_ff5e = "～～～～";
-  EXPECT_EQ(segments.conversion_segment(0).candidate(0).value,
-            fullwidth_tilde_ff5e);
-  EXPECT_EQ(segments.conversion_segment(0).candidate(0).content_value,
-            fullwidth_tilde_ff5e);
-#else   // _WIN32
-  EXPECT_EQ(segments.conversion_segment(0).candidate(0).value, wave_dash_301c);
-  EXPECT_EQ(segments.conversion_segment(0).candidate(0).content_value,
-            wave_dash_301c);
-#endif  // _WIN32
+  if constexpr (port::IsWindows()) {
+    // "～～～～" U+FF5E * 4
+    const std::string fullwidth_tilde_ff5e = "～～～～";
+    EXPECT_EQ(segments.conversion_segment(0).candidate(0).value,
+              fullwidth_tilde_ff5e);
+    EXPECT_EQ(segments.conversion_segment(0).candidate(0).content_value,
+              fullwidth_tilde_ff5e);
+  } else {
+    EXPECT_EQ(segments.conversion_segment(0).candidate(0).value,
+              wave_dash_301c);
+    EXPECT_EQ(segments.conversion_segment(0).candidate(0).content_value,
+              wave_dash_301c);
+  }
 }
 
 TEST_F(EngineConverterTest, Issue2029557) {

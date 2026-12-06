@@ -27,44 +27,39 @@
 // (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
 // OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
-#ifndef MOZC_RENDERER_TABLE_LAYOUT_INTERFACE_H_
-#define MOZC_RENDERER_TABLE_LAYOUT_INTERFACE_H_
+#ifndef MOZC_CLIENT_CHARACTER_RENDERABILITY_H_
+#define MOZC_CLIENT_CHARACTER_RENDERABILITY_H_
 
-namespace mozc {
-struct Rect;
-struct Size;
-namespace renderer {
+#include <vector>
 
-class TableLayoutInterface {
+#include "protocol/commands.pb.h"
+
+namespace mozc::client {
+
+class CharacterRenderability {
  public:
-  TableLayoutInterface() {};
-  virtual ~TableLayoutInterface() {}
+  CharacterRenderability() = delete;
+  ~CharacterRenderability() = delete;
 
-  virtual void Initialize(int num_rows, int num_columns) = 0;
-  virtual void SetVScrollBar(int width_in_pixels) = 0;
-  virtual void SetWindowBorder(int width_in_pixels) = 0;
-  virtual void SetRowRectPadding(int width_pixels) = 0;
-  virtual void EnsureCellSize(int column, const Size& size) = 0;
-  virtual void EnsureColumnsWidth(int from_column, int to_column,
-                                  int width) = 0;
-  virtual void EnsureFooterSize(const Size& size_in_pixels) = 0;
-  virtual void EnsureHeaderSize(const Size& size_in_pixels) = 0;
-  virtual void FreezeLayout() = 0;
-  virtual bool IsLayoutFrozen() const = 0;
-  virtual Rect GetCellRect(int row, int column) const = 0;
-  virtual Size GetTotalSize() const = 0;
-  virtual Rect GetHeaderRect() const = 0;
-  virtual Rect GetFooterRect() const = 0;
-  virtual Rect GetVScrollBarRect() const = 0;
-  virtual Rect GetVScrollIndicatorRect(int begin_index, int end_index,
-                                       int candidates_total) const = 0;
-  virtual Rect GetRowRect(int row) const = 0;
-  virtual Rect GetColumnRect(int column) const = 0;
-  virtual int number_of_rows() const = 0;
-  virtual int number_of_columns() const = 0;
+  // Returns the list of AdditionalRenderableCharacterGroup supported on the
+  // current platform/environment.
+  static std::vector<commands::Request::AdditionalRenderableCharacterGroup>
+  GetSupportedGroups();
+
+  // Helper functions exposed for testing.
+  static std::vector<commands::Request::AdditionalRenderableCharacterGroup>
+  GetSupportedGroupsForWindows(int build_number);
+
+  static std::vector<commands::Request::AdditionalRenderableCharacterGroup>
+  GetSupportedGroupsForMac(int major, int minor);
+
+  static std::vector<commands::Request::AdditionalRenderableCharacterGroup>
+  GetSupportedGroupsForIos(int major, int minor);
+
+  static std::vector<commands::Request::AdditionalRenderableCharacterGroup>
+  GetSupportedGroupsForLinux();
 };
 
-}  // namespace renderer
-}  // namespace mozc
+}  // namespace mozc::client
 
-#endif  // MOZC_RENDERER_TABLE_LAYOUT_INTERFACE_H_
+#endif  // MOZC_CLIENT_CHARACTER_RENDERABILITY_H_

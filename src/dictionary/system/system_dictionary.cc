@@ -47,6 +47,7 @@
 #include "dictionary/system/system_dictionary.h"
 
 #include <algorithm>
+#include <cstddef>
 #include <cstdint>
 #include <cstring>
 #include <iterator>
@@ -58,6 +59,7 @@
 #include <utility>
 #include <vector>
 
+#include "absl/algorithm/container.h"
 #include "absl/container/btree_map.h"
 #include "absl/container/btree_set.h"
 #include "absl/log/check.h"
@@ -71,6 +73,7 @@
 #include "base/bits.h"
 #include "base/japanese_util.h"
 #include "base/mmap.h"
+#include "base/port.h"
 #include "base/strings/unicode.h"
 #include "base/util.h"
 #include "dictionary/dictionary_interface.h"
@@ -99,14 +102,17 @@ constexpr int kMinTokenArrayBlobSize = 4;
 // lb1/select1 may improve performance.
 constexpr size_t kKeyTrieLb0CacheSize = 1 * 1024;
 constexpr size_t kKeyTrieLb1CacheSize = 1 * 1024;
-constexpr size_t kKeyTrieSelect0CacheSize = 4 * 1024;
-constexpr size_t kKeyTrieSelect1CacheSize = 4 * 1024;
+constexpr size_t kKeyTrieSelect0CacheSize =
+    port::IsApplicationBuild() ? 4 * 1024 : 16 * 1024;
+constexpr size_t kKeyTrieSelect1CacheSize =
+    port::IsApplicationBuild() ? 4 * 1024 : 16 * 1024;
 constexpr size_t kKeyTrieTermvecCacheSize = 1 * 1024;
 
 constexpr size_t kValueTrieLb0CacheSize = 1 * 1024;
 constexpr size_t kValueTrieLb1CacheSize = 1 * 1024;
 constexpr size_t kValueTrieSelect0CacheSize = 1 * 1024;
-constexpr size_t kValueTrieSelect1CacheSize = 16 * 1024;
+constexpr size_t kValueTrieSelect1CacheSize =
+    port::IsApplicationBuild() ? 16 * 1024 : 64 * 1024;
 constexpr size_t kValueTrieTermvecCacheSize = 4 * 1024;
 
 // Expansion table format:
@@ -148,10 +154,9 @@ void BuildHiraganaExpansionTable(const SystemDictionaryCodec& codec,
   }
 }
 
-inline const uint8_t* GetTokenArrayPtr(const BitVectorBasedArray& token_array,
-                                       int key_id) {
-  size_t length = 0;
-  return reinterpret_cast<const uint8_t*>(token_array.Get(key_id, &length));
+inline absl::Span<const uint8_t> GetTokenArraySpan(
+    const BitVectorBasedArray& token_array, int key_id) {
+  return token_array.GetSpan(static_cast<size_t>(key_id));
 }
 
 // Iterator for scanning token array.
@@ -174,10 +179,8 @@ class TokenScanIterator {
     int value_id;
     // Index (= key id) for the current token
     int index;
-    // Offset from the tokens section beginning.
-    // (token_array_->Get(id_in_key_trie) ==
-    //  token_array_->Get(0) + tokens_offset)
-    int tokens_offset;
+    // Byte offset from the tokens section beginning.
+    uint32_t tokens_offset;
   };
 
   TokenScanIterator(const TokenScanIterator&) = delete;
@@ -185,12 +188,12 @@ class TokenScanIterator {
   TokenScanIterator(const SystemDictionaryCodec& codec,
                     const BitVectorBasedArray& token_array)
       : codec_(codec),
+        tokens_data_(token_array.data()),
         termination_flag_(codec.GetTokensTerminationFlag()),
         state_(HAS_NEXT),
         offset_(0),
         tokens_offset_(0),
         index_(0) {
-    encoded_tokens_ptr_ = GetTokenArrayPtr(token_array, 0);
     NextInternal();
   }
 
@@ -212,22 +215,22 @@ class TokenScanIterator {
   };
 
   void NextInternal() {
-    if (encoded_tokens_ptr_[offset_] == termination_flag_) {
+    if (tokens_data_[offset_] == termination_flag_) {
       state_ = DONE;
       return;
     }
-    int read_bytes;
+    size_t read_bytes = 0;
     result_.value_id = -1;
     result_.index = index_;
     result_.tokens_offset = tokens_offset_;
     const bool is_last_token = !(codec_.ReadTokenForReverseLookup(
-        encoded_tokens_ptr_ + offset_, &result_.value_id, &read_bytes));
+        tokens_data_.subspan(offset_), result_.value_id, read_bytes));
     if (is_last_token) {
-      int tokens_size = offset_ + read_bytes - tokens_offset_;
+      size_t tokens_size = offset_ + read_bytes - tokens_offset_;
       if (tokens_size < kMinTokenArrayBlobSize) {
         tokens_size = kMinTokenArrayBlobSize;
       }
-      tokens_offset_ += tokens_size;
+      tokens_offset_ += static_cast<uint32_t>(tokens_size);
       ++index_;
       offset_ = tokens_offset_;
     } else {
@@ -236,21 +239,20 @@ class TokenScanIterator {
   }
 
   const SystemDictionaryCodec& codec_;
-  const uint8_t* encoded_tokens_ptr_;
+  absl::Span<const uint8_t> tokens_data_;
   const uint8_t termination_flag_;
   State state_;
   Result result_;
-  int offset_;
-  int tokens_offset_;
+  size_t offset_;
+  uint32_t tokens_offset_;
   int index_;
 };
 
 struct ReverseLookupResult {
-  ReverseLookupResult() : tokens_offset(-1), id_in_key_trie(-1) {}
-  // Offset from the tokens section beginning.
-  // (token_array_.Get(id_in_key_trie) == token_array_.Get(0) + tokens_offset)
-  int tokens_offset;
-  // Id in key trie
+  ReverseLookupResult() : tokens_offset(0), id_in_key_trie(-1) {}
+  // Byte offset from the tokens section beginning.
+  uint32_t tokens_offset;
+  // Id in key trie (-1 indicates an uninitialized slot).
   int id_in_key_trie;
 };
 
@@ -262,14 +264,14 @@ class SystemDictionary::ReverseLookupCache {
   ReverseLookupCache(const ReverseLookupCache&) = delete;
   ReverseLookupCache& operator=(const ReverseLookupCache&) = delete;
 
-  bool IsAvailable(const absl::btree_set<int>& id_set) const {
-    // std::all_of(x.begin(), x.end(), .. ) returns true if x is empty
-    // regardless of the condition.
-    return std::all_of(id_set.begin(), id_set.end(),
-                       [&](const int id) { return results.contains(id); });
+  bool IsAvailable(const absl::btree_set<uint32_t>& id_set) const {
+    // absl::c_all_of returns true if id_set is empty regardless of the
+    // condition.
+    return absl::c_all_of(
+        id_set, [&](const uint32_t id) { return results_.contains(id); });
   }
 
-  absl::btree_multimap<int, ReverseLookupResult> results;
+  absl::btree_multimap<uint32_t, ReverseLookupResult> results_;
 };
 
 class SystemDictionary::ReverseLookupIndex {
@@ -287,7 +289,7 @@ class SystemDictionary::ReverseLookupIndex {
     }
 
     CHECK_GE(value_id_max, 0);
-    index_size_ = value_id_max + 1;
+    index_size_ = static_cast<size_t>(value_id_max) + 1;
     index_ = std::make_unique<ReverseLookupResultArray[]>(index_size_);
 
     // Gets result size for each ids.
@@ -295,7 +297,7 @@ class SystemDictionary::ReverseLookupIndex {
          iter.Next()) {
       const TokenScanIterator::Result& result = iter.Get();
       if (result.value_id != -1) {
-        DCHECK_LT(result.value_id, index_size_);
+        DCHECK_LT(static_cast<size_t>(result.value_id), index_size_);
         ++(index_[result.value_id].size);
       }
     }
@@ -313,17 +315,13 @@ class SystemDictionary::ReverseLookupIndex {
         continue;
       }
 
-      DCHECK_LT(result.value_id, index_size_);
+      DCHECK_LT(static_cast<size_t>(result.value_id), index_size_);
       ReverseLookupResultArray* result_array = &index_[result.value_id];
 
       // Finds uninitialized result.
-      size_t result_index = 0;
-      for (result_index = 0; result_index < result_array->size;
+      for (size_t result_index = 0; result_index < result_array->size;
            ++result_index) {
-        const ReverseLookupResult& lookup_result =
-            result_array->results[result_index];
-        if (lookup_result.tokens_offset == -1 &&
-            lookup_result.id_in_key_trie == -1) {
+        if (result_array->results[result_index].id_in_key_trie == -1) {
           result_array->results[result_index].tokens_offset =
               result.tokens_offset;
           result_array->results[result_index].id_in_key_trie = result.index;
@@ -338,12 +336,12 @@ class SystemDictionary::ReverseLookupIndex {
   ~ReverseLookupIndex() = default;
 
   void FillResultMap(
-      const absl::btree_set<int>& id_set,
-      absl::btree_multimap<int, ReverseLookupResult>* result_map) const {
-    for (const int id : id_set) {
+      const absl::btree_set<uint32_t>& id_set,
+      absl::btree_multimap<uint32_t, ReverseLookupResult>& result_map) const {
+    for (const uint32_t id : id_set) {
       const ReverseLookupResultArray& result_array = index_[id];
       for (size_t i = 0; i < result_array.size; ++i) {
-        result_map->emplace(id, result_array.results[i]);
+        result_map.emplace(id, result_array.results[i]);
       }
     }
   }
@@ -390,11 +388,8 @@ SystemDictionary::Builder& SystemDictionary::Builder::SetOptions(
 
 absl::StatusOr<std::unique_ptr<SystemDictionary>>
 SystemDictionary::Builder::Build() {
-  auto codec = std::make_unique<SystemDictionaryCodec>();
-  auto file_codec = std::make_unique<DictionaryFileCodec>();
-
-  auto instance = absl::WrapUnique(
-      new SystemDictionary(std::move(codec), std::move(file_codec)));
+  // Use WrapUnique because SystemDictionary() is private.
+  auto instance = absl::WrapUnique(new SystemDictionary());
 
   switch (spec_->type) {
     case Specification::FILENAME: {
@@ -429,49 +424,47 @@ SystemDictionary::Builder::Build() {
   return instance;
 }
 
-SystemDictionary::SystemDictionary(
-    std::unique_ptr<const SystemDictionaryCodec> codec,
-    std::unique_ptr<const DictionaryFileCodec> file_codec)
-    : codec_(std::move(codec)),
-      file_codec_(std::move(file_codec)),
-      dictionary_file_(std::make_unique<DictionaryFile>(*file_codec_)) {}
+SystemDictionary::SystemDictionary()
+    : dictionary_file_(std::make_unique<DictionaryFile>(file_codec_)) {}
 
 SystemDictionary::~SystemDictionary() = default;
 
 bool SystemDictionary::OpenDictionaryFile(bool enable_reverse_lookup_index) {
   std::optional<absl::string_view> key_image =
-      dictionary_file_->GetSection(codec_->GetSectionNameForKey());
+      dictionary_file_->GetSection(codec_.GetSectionNameForKey());
   std::optional<absl::string_view> value_image =
-      dictionary_file_->GetSection(codec_->GetSectionNameForValue());
+      dictionary_file_->GetSection(codec_.GetSectionNameForValue());
   std::optional<absl::string_view> token_image =
-      dictionary_file_->GetSection(codec_->GetSectionNameForTokens());
+      dictionary_file_->GetSection(codec_.GetSectionNameForTokens());
   std::optional<absl::string_view> frequent_pos_image =
-      dictionary_file_->GetSection(codec_->GetSectionNameForPos());
+      dictionary_file_->GetSection(codec_.GetSectionNameForPos());
 
   if (!key_image.has_value() || !value_image.has_value() ||
       !token_image.has_value() || !frequent_pos_image.has_value()) {
     return false;
   }
 
-  if (!key_trie_.Open(reinterpret_cast<const uint8_t*>(key_image->data()),
-                      kKeyTrieLb0CacheSize, kKeyTrieLb1CacheSize,
+  if (!key_trie_.Open(*key_image, kKeyTrieLb0CacheSize, kKeyTrieLb1CacheSize,
                       kKeyTrieSelect0CacheSize, kKeyTrieSelect1CacheSize,
                       kKeyTrieTermvecCacheSize)) {
     LOG(ERROR) << "cannot open key trie";
     return false;
   }
 
-  BuildHiraganaExpansionTable(*codec_, &hiragana_expansion_table_);
+  BuildHiraganaExpansionTable(codec_, &hiragana_expansion_table_);
 
-  if (!value_trie_.Open(reinterpret_cast<const uint8_t*>(value_image->data()),
-                        kValueTrieLb0CacheSize, kValueTrieLb1CacheSize,
-                        kValueTrieSelect0CacheSize, kValueTrieSelect1CacheSize,
+  if (!value_trie_.Open(*value_image, kValueTrieLb0CacheSize,
+                        kValueTrieLb1CacheSize, kValueTrieSelect0CacheSize,
+                        kValueTrieSelect1CacheSize,
                         kValueTrieTermvecCacheSize)) {
     LOG(ERROR) << "can not open value trie";
     return false;
   }
 
-  token_array_.Open(reinterpret_cast<const uint8_t*>(token_image->data()));
+  if (!token_array_.Open(*token_image)) {
+    LOG(ERROR) << "cannot open token array";
+    return false;
+  }
   frequent_pos_ = MakeAlignedConstSpan<uint32_t>(frequent_pos_image.value());
 
   if (enable_reverse_lookup_index) {
@@ -486,15 +479,15 @@ void SystemDictionary::InitReverseLookupIndex() {
     return;
   }
   reverse_lookup_index_ =
-      std::make_unique<ReverseLookupIndex>(*codec_, token_array_);
+      std::make_unique<ReverseLookupIndex>(codec_, token_array_);
 }
 
 bool SystemDictionary::HasKey(absl::string_view key) const {
-  return key_trie_.HasKey(codec_->EncodeKey(key));
+  return key_trie_.HasKey(codec_.EncodeKey(key));
 }
 
 bool SystemDictionary::HasValue(absl::string_view value) const {
-  if (value_trie_.HasKey(codec_->EncodeValue(value))) {
+  if (value_trie_.HasKey(codec_.EncodeValue(value))) {
     return true;
   }
 
@@ -507,7 +500,7 @@ bool SystemDictionary::HasValue(absl::string_view value) const {
   // implementation of SystemDictionaryBuilder::BuildValueTrie.
   const std::string key = japanese_util::KatakanaToHiragana(value);
 
-  const int key_id = key_trie_.ExactSearch(codec_->EncodeKey(key));
+  const int key_id = key_trie_.ExactSearch(codec_.EncodeKey(key));
   if (key_id == -1) {
     return false;
   }
@@ -525,11 +518,12 @@ bool SystemDictionary::HasValue(absl::string_view value) const {
   // true.
 
   // Get the block of tokens for this key.
-  const uint8_t* encoded_tokens_ptr = GetTokenArrayPtr(token_array_, key_id);
+  const absl::Span<const uint8_t> encoded_tokens =
+      GetTokenArraySpan(token_array_, key_id);
 
   // Check tokens.
-  for (TokenDecodeIterator iter(*codec_, value_trie_, frequent_pos_, key,
-                                encoded_tokens_ptr);
+  for (TokenDecodeIterator iter(codec_, value_trie_, frequent_pos_, key,
+                                encoded_tokens);
        !iter.Done(); iter.Next()) {
     const Token* token = iter.Get().token;
     if (value == token->value) {
@@ -612,7 +606,7 @@ void SystemDictionary::LookupPredictive(absl::string_view key,
     return;
   }
 
-  const std::string encoded_key = codec_->EncodeKey(key);
+  const std::string encoded_key = codec_.EncodeKey(key);
   if (encoded_key.size() > LoudsTrie::kMaxDepth) {
     return;
   }
@@ -653,7 +647,7 @@ void SystemDictionary::LookupPredictive(absl::string_view key,
     decoded_key.clear();
     decoded_key.assign(key.data(), key.size());
     absl::StrAppend(&decoded_key,
-                    codec_->DecodeKey(encoded_actual_key_prediction_suffix));
+                    codec_.DecodeKey(encoded_actual_key_prediction_suffix));
     switch (callback->OnKey(decoded_key)) {
       case Callback::TRAVERSE_DONE:
         return;
@@ -667,7 +661,7 @@ void SystemDictionary::LookupPredictive(absl::string_view key,
 
     absl::string_view actual_key;
     if (state.num_expanded > 0) {
-      actual_key_str = codec_->DecodeKey(encoded_actual_key);
+      actual_key_str = codec_.DecodeKey(encoded_actual_key);
       actual_key = actual_key_str;
     } else {
       actual_key = decoded_key;
@@ -685,9 +679,9 @@ void SystemDictionary::LookupPredictive(absl::string_view key,
     }
 
     const int key_id = key_trie_.GetKeyIdOfTerminalNode(state.node);
-    for (TokenDecodeIterator iter(*codec_, value_trie_, frequent_pos_,
+    for (TokenDecodeIterator iter(codec_, value_trie_, frequent_pos_,
                                   actual_key,
-                                  GetTokenArrayPtr(token_array_, key_id));
+                                  GetTokenArraySpan(token_array_, key_id));
          !iter.Done(); iter.Next()) {
       const TokenInfo& token_info = iter.Get();
       // Note: Do not std::move(*token_info.token). TokenDecodeIterator reuses
@@ -767,7 +761,7 @@ void RunCallbackOnEachPrefix(
 
     const int key_id = key_trie.GetKeyIdOfTerminalNode(node);
     for (TokenDecodeIterator iter(codec, value_trie, frequent_pos, prefix,
-                                  GetTokenArrayPtr(token_array, key_id));
+                                  GetTokenArraySpan(token_array, key_id));
          !iter.Done(); iter.Next()) {
       const TokenInfo& token_info = iter.Get();
       if (!token_filter(token_info)) {
@@ -844,7 +838,7 @@ SystemDictionary::LookupPrefixWithKeyExpansionImpl(
 
     const absl::string_view encoded_prefix = encoded_key.substr(0, key_pos);
     const absl::string_view prefix =
-        key.substr(0, codec_->GetDecodedKeyLength(encoded_prefix));
+        key.substr(0, codec_.GetDecodedKeyLength(encoded_prefix));
     Callback::ResultType result = callback->OnKey(prefix);
     if (result == Callback::TRAVERSE_DONE ||
         result == Callback::TRAVERSE_CULL) {
@@ -855,7 +849,7 @@ SystemDictionary::LookupPrefixWithKeyExpansionImpl(
     }
 
     const absl::string_view encoded_actual_prefix(actual_key_buffer, key_pos);
-    *actual_prefix = codec_->DecodeKey(encoded_actual_prefix);
+    *actual_prefix = codec_.DecodeKey(encoded_actual_prefix);
     result = callback->OnActualKey(prefix, *actual_prefix, num_expanded);
     if (result == Callback::TRAVERSE_DONE ||
         result == Callback::TRAVERSE_CULL) {
@@ -866,9 +860,9 @@ SystemDictionary::LookupPrefixWithKeyExpansionImpl(
     }
 
     const int key_id = key_trie_.GetKeyIdOfTerminalNode(node);
-    for (TokenDecodeIterator iter(*codec_, value_trie_, frequent_pos_,
+    for (TokenDecodeIterator iter(codec_, value_trie_, frequent_pos_,
                                   *actual_prefix,
-                                  GetTokenArrayPtr(token_array_, key_id));
+                                  GetTokenArraySpan(token_array_, key_id));
          !iter.Done(); iter.Next()) {
       const TokenInfo& token_info = iter.Get();
       // Note: Do not std::move(*token_info.token). TokenDecodeIterator reuses
@@ -911,10 +905,10 @@ SystemDictionary::LookupPrefixWithKeyExpansionImpl(
 
 void SystemDictionary::LookupPrefix(absl::string_view key,
                                     Callback* callback) const {
-  const std::string encoded_key = codec_->EncodeKey(key);
+  const std::string encoded_key = codec_.EncodeKey(key);
 
   if (!callback->IsKanaModifierInsensitiveConversion()) {
-    RunCallbackOnEachPrefix(key_trie_, value_trie_, token_array_, *codec_,
+    RunCallbackOnEachPrefix(key_trie_, value_trie_, token_array_, codec_,
                             frequent_pos_, key.data(), encoded_key, callback,
                             // Select all tokens.
                             [](const TokenInfo& token_info) { return true; });
@@ -932,7 +926,7 @@ void SystemDictionary::LookupPrefix(absl::string_view key,
 void SystemDictionary::LookupExact(absl::string_view key,
                                    Callback* callback) const {
   // Find the key in the key trie.
-  const int key_id = key_trie_.ExactSearch(codec_->EncodeKey(key));
+  const int key_id = key_trie_.ExactSearch(codec_.EncodeKey(key));
   if (key_id == -1) {
     return;
   }
@@ -944,8 +938,8 @@ void SystemDictionary::LookupExact(absl::string_view key,
     return;
   }
   // Callback on each token.
-  for (TokenDecodeIterator iter(*codec_, value_trie_, frequent_pos_, key,
-                                GetTokenArrayPtr(token_array_, key_id));
+  for (TokenDecodeIterator iter(codec_, value_trie_, frequent_pos_, key,
+                                GetTokenArraySpan(token_array_, key_id));
        !iter.Done(); iter.Next()) {
     // Note: Do not std::move(*iter.Get().token). TokenDecodeIterator reuses
     // token_ across iterations for SAME_AS_PREV_VALUE.
@@ -968,10 +962,10 @@ void SystemDictionary::LookupReverse(absl::string_view str,
 namespace {
 
 inline void AddKeyIdsOfAllPrefixes(const LoudsTrie& trie, absl::string_view key,
-                                   absl::btree_set<int>* key_ids) {
+                                   absl::btree_set<uint32_t>& key_ids) {
   trie.PrefixSearch(key, [&](absl::string_view key, size_t prefix_len,
                              const LoudsTrie& trie, LoudsTrie::Node node) {
-    key_ids->insert(trie.GetKeyIdOfTerminalNode(node));
+    key_ids.insert(static_cast<uint32_t>(trie.GetKeyIdOfTerminalNode(node)));
   });
 }
 
@@ -987,18 +981,18 @@ void SystemDictionary::PopulateReverseLookupCache(absl::string_view str) const {
   auto reverse_lookup_cache = std::make_shared<ReverseLookupCache>();
 
   // Iterate each suffix and collect IDs of all substrings.
-  absl::btree_set<int> id_set;
+  absl::btree_set<uint32_t> id_set;
   int pos = 0;
   std::string lookup_key;
   lookup_key.reserve(str.size());
   while (pos < str.size()) {
     const absl::string_view suffix = absl::ClippedSubstr(str, pos);
-    lookup_key = codec_->EncodeValue(suffix);
-    AddKeyIdsOfAllPrefixes(value_trie_, lookup_key, &id_set);
+    lookup_key = codec_.EncodeValue(suffix);
+    AddKeyIdsOfAllPrefixes(value_trie_, lookup_key, id_set);
     pos += strings::OneCharLen(suffix.data());
   }
   // Collect tokens for all IDs.
-  ScanTokens(id_set, reverse_lookup_cache.get());
+  ScanTokens(id_set, *reverse_lookup_cache);
 
   reverse_lookup_cache_.store(std::move(reverse_lookup_cache));
 }
@@ -1010,14 +1004,14 @@ void SystemDictionary::ClearReverseLookupCache() const {
 void SystemDictionary::RegisterReverseLookupTokensForT13N(
     absl::string_view value, Callback* callback) const {
   const std::string hiragana_value = japanese_util::KatakanaToHiragana(value);
-  const std::string encoded_key = codec_->EncodeKey(hiragana_value);
+  const std::string encoded_key = codec_.EncodeKey(hiragana_value);
   std::string prev_value;
   prev_value.reserve(LoudsTrie::kMaxDepth * 3);
   RunCallbackOnEachPrefix(
-      key_trie_, value_trie_, token_array_, *codec_, frequent_pos_,
+      key_trie_, value_trie_, token_array_, codec_, frequent_pos_,
       hiragana_value, encoded_key, callback, [&](const TokenInfo& token_info) {
         // Skip spelling corrections.
-        if (token_info.token->attributes & Token::SPELLING_CORRECTION) {
+        if (token_info.token->attributes & Token::READING_CORRECTION) {
           return false;
         }
         if (token_info.value_type != TokenInfo::AS_IS_HIRAGANA &&
@@ -1035,23 +1029,23 @@ void SystemDictionary::RegisterReverseLookupTokensForT13N(
 
 void SystemDictionary::RegisterReverseLookupTokensForValue(
     absl::string_view value, Callback* callback) const {
-  const std::string lookup_key = codec_->EncodeValue(value);
+  const std::string lookup_key = codec_.EncodeValue(value);
 
-  absl::btree_set<int> id_set;
-  AddKeyIdsOfAllPrefixes(value_trie_, lookup_key, &id_set);
+  absl::btree_set<uint32_t> id_set;
+  AddKeyIdsOfAllPrefixes(value_trie_, lookup_key, id_set);
 
   const ReverseLookupCache* results = nullptr;
   ReverseLookupCache non_cached_results;
   std::shared_ptr<ReverseLookupCache> cached_results;
   if (reverse_lookup_index_ != nullptr) {
-    reverse_lookup_index_->FillResultMap(id_set, &non_cached_results.results);
+    reverse_lookup_index_->FillResultMap(id_set, non_cached_results.results_);
     results = &non_cached_results;
   } else if (cached_results = reverse_lookup_cache_.load();
              (cached_results && cached_results->IsAvailable(id_set))) {
     results = cached_results.get();
   } else {
     // Cache is not available. Get token for each ID.
-    ScanTokens(id_set, &non_cached_results);
+    ScanTokens(id_set, non_cached_results);
     results = &non_cached_results;
   }
   DCHECK(results != nullptr);
@@ -1059,44 +1053,49 @@ void SystemDictionary::RegisterReverseLookupTokensForValue(
   RegisterReverseLookupResults(id_set, *results, callback);
 }
 
-void SystemDictionary::ScanTokens(const absl::btree_set<int>& id_set,
-                                  ReverseLookupCache* cache) const {
-  for (TokenScanIterator iter(*codec_, token_array_); !iter.Done();
+void SystemDictionary::ScanTokens(const absl::btree_set<uint32_t>& id_set,
+                                  ReverseLookupCache& cache) const {
+  for (TokenScanIterator iter(codec_, token_array_); !iter.Done();
        iter.Next()) {
     const TokenScanIterator::Result& result = iter.Get();
-    if (result.value_id != -1 && id_set.contains(result.value_id)) {
+    if (result.value_id < 0) {
+      continue;
+    }
+    const uint32_t value_id = static_cast<uint32_t>(result.value_id);
+    if (id_set.contains(value_id)) {
       ReverseLookupResult lookup_result;
       lookup_result.tokens_offset = result.tokens_offset;
       lookup_result.id_in_key_trie = result.index;
-      cache->results.emplace(result.value_id, lookup_result);
+      cache.results_.emplace(value_id, lookup_result);
     }
   }
 }
 
 void SystemDictionary::RegisterReverseLookupResults(
-    const absl::btree_set<int>& id_set, const ReverseLookupCache& cache,
+    const absl::btree_set<uint32_t>& id_set, const ReverseLookupCache& cache,
     Callback* callback) const {
-  const uint8_t* encoded_tokens_ptr = GetTokenArrayPtr(token_array_, 0);
+  const absl::Span<const uint8_t> tokens_data = token_array_.data();
   char buffer[LoudsTrie::kMaxDepth + 1];
-  for (const int value_id : id_set) {
-    const auto range = cache.results.equal_range(value_id);
+  for (const uint32_t value_id : id_set) {
+    const auto range = cache.results_.equal_range(value_id);
     for (auto result_itr = range.first; result_itr != range.second;
          ++result_itr) {
       const ReverseLookupResult& reverse_result = result_itr->second;
 
       const absl::string_view encoded_key =
           key_trie_.RestoreKeyString(reverse_result.id_in_key_trie, buffer);
-      const std::string tokens_key = codec_->DecodeKey(encoded_key);
+      const std::string tokens_key = codec_.DecodeKey(encoded_key);
       if (callback->OnKey(tokens_key) != Callback::TRAVERSE_CONTINUE) {
         continue;
       }
       for (TokenDecodeIterator iter(
-               *codec_, value_trie_, frequent_pos_, tokens_key,
-               encoded_tokens_ptr + reverse_result.tokens_offset);
+               codec_, value_trie_, frequent_pos_, tokens_key,
+               tokens_data.subspan(reverse_result.tokens_offset));
            !iter.Done(); iter.Next()) {
         const TokenInfo& token_info = iter.Get();
-        if (token_info.token->attributes & Token::SPELLING_CORRECTION ||
-            token_info.id_in_value_trie != value_id) {
+        if (token_info.token->attributes & Token::READING_CORRECTION ||
+            token_info.id_in_value_trie < 0 ||
+            static_cast<uint32_t>(token_info.id_in_value_trie) != value_id) {
           continue;
         }
         // Note: Do not std::move(*token_info.token). TokenDecodeIterator reuses

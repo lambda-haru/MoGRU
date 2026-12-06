@@ -48,17 +48,11 @@
 #include "base/config_file_stream.h"
 #include "base/hash.h"
 #include "base/port.h"
-#include "base/strings/assign.h"
 #include "base/system_util.h"
 #include "base/thread.h"
 #include "base/version.h"
 #include "base/vlog.h"
 #include "protocol/config.pb.h"
-
-#ifdef _WIN32
-#include "base/win32/wide_char.h"
-#include "base/win32/win_sandbox.h"
-#endif  // _WIN32
 
 namespace mozc {
 namespace config {
@@ -76,13 +70,10 @@ void AddCharacterFormRule(const absl::string_view group,
   rule->set_conversion_character_form(conversion_form);
 }
 
-bool GetPlatformSpecificDefaultEmojiSetting() {
-  // Disable Unicode emoji conversion by default on specific platforms.
-  bool use_emoji_conversion_default = true;
-  if constexpr (port::IsAndroid()) {
-    use_emoji_conversion_default = false;
-  }
-  return use_emoji_conversion_default;
+constexpr bool GetPlatformSpecificDefaultEmojiSetting() {
+  // Disable Unicode emoji conversion by default on Android and non-application
+  // builds.
+  return port::IsApplicationBuild() && !port::IsAndroid();
 }
 
 Config CreateDefaultConfig() {
@@ -108,9 +99,9 @@ Config CreateDefaultConfig() {
   AddCharacterFormRule("<>=+-/*", kFullWidth, kLastForm, &config);
   AddCharacterFormRule("?!", kFullWidth, kLastForm, &config);
 
-#if defined(__ANDROID__) && defined(CHANNEL_DEV)
-  config.mutable_general_config().set_upload_usage_stats(true);
-#endif  // __ANDROID__ && CHANNEL_DEV
+  if constexpr (port::IsChannelDev() && port::IsAndroid()) {
+    config.mutable_general_config()->set_upload_usage_stats(true);
+  }
 
   if (GetPlatformSpecificDefaultEmojiSetting()) {
     config.set_use_emoji_conversion(true);
@@ -145,9 +136,9 @@ void NormalizeConfig(Config* config) {
     config->set_session_keymap(ConfigHandler::GetDefaultKeyMap());
   }
 
-#if defined(__ANDROID__) && defined(CHANNEL_DEV)
-  config->mutable_general_config()->set_upload_usage_stats(true);
-#endif  // CHANNEL_DEV && __ANDROID__
+  if constexpr (port::IsChannelDev() && port::IsAndroid()) {
+    config->mutable_general_config()->set_upload_usage_stats(true);
+  }
 
   if (GetPlatformSpecificDefaultEmojiSetting() &&
       !config->has_use_emoji_conversion()) {
@@ -239,9 +230,9 @@ void ConfigHandlerImpl::SetConfig(Config config) {
   MOZC_VLOG(1) << "Setting new config: " << filename;
   ConfigFileStream::AtomicUpdate(filename, output_config->SerializeAsString());
 
-#ifdef _WIN32
-  ConfigFileStream::FixupFilePermission(filename);
-#endif  // _WIN32
+  if constexpr (port::IsWindows()) {
+    ConfigFileStream::FixupFilePermissionForWindows(filename);
+  }
 
 #ifdef DEBUG
   const std::string debug_content = absl::StrCat(
@@ -279,7 +270,7 @@ void ConfigHandlerImpl::SetConfigFileName(const absl::string_view filename) {
   {
     absl::WriterMutexLock lock(mutex_);
     MOZC_VLOG(1) << "set new config file name: " << filename;
-    strings::Assign(filename_, filename);
+    filename_ = filename;
   }
   Reload();
 }
@@ -337,12 +328,13 @@ Config::SessionKeymap ConfigHandler::GetDefaultKeyMap() {
   }
 }
 
-#ifdef _WIN32
 // static
-void ConfigHandler::FixupFilePermission() {
-  ConfigFileStream::FixupFilePermission(GetConfigFileNameForTesting());
+void ConfigHandler::FixupFilePermissionForWindows() {
+  if constexpr (port::IsWindows()) {
+    ConfigFileStream::FixupFilePermissionForWindows(
+        GetConfigFileNameForTesting());
+  }
 }
-#endif  // _WIN32
 
 }  // namespace config
 }  // namespace mozc

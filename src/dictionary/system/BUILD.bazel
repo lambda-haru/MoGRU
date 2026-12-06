@@ -105,6 +105,7 @@ mozc_cc_library(
         "//base:bits",
         "//base:japanese_util",
         "//base:mmap",
+        "//base:port",
         "//base:thread",
         "//base:util",
         "//base/strings:unicode",
@@ -114,6 +115,7 @@ mozc_cc_library(
         "//dictionary/file:dictionary_file",
         "//storage/louds:bit_vector_based_array",
         "//storage/louds:louds_trie",
+        "@com_google_absl//absl/algorithm:container",
         "@com_google_absl//absl/container:btree",
         "@com_google_absl//absl/log",
         "@com_google_absl//absl/log:check",
@@ -226,6 +228,29 @@ mozc_cc_test(
         "//storage/louds:louds_trie",
         "//storage/louds:louds_trie_builder",
         "//testing:gunit_main",
+        "@com_google_absl//absl/strings",
+    ],
+)
+
+mozc_cc_test(
+    name = "system_dictionary_benchmark",
+    srcs = [
+        "system_dictionary_benchmark.cc",
+    ],
+    data = [
+        "//data_manager/oss:mozc_dataset_for_oss@dictionary",
+    ],
+    tags = ["manual"],
+    deps = [
+        ":system_dictionary",
+        "//base:file_util",
+        "//base/strings:unicode",
+        "//dictionary:dictionary_test_util",
+        "//testing:gunit_main",
+        "//testing:mozctest",
+        "@com_google_absl//absl/flags:flag",
+        "@com_google_absl//absl/log:check",
+        "@com_google_absl//absl/status:statusor",
         "@com_google_absl//absl/strings",
     ],
 )

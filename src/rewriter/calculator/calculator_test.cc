@@ -99,8 +99,14 @@ TEST(CalculatorTest, BasicTest) {
   // Expression must include at least one operator other than parentheses.
   VerifyRejection(calculator, "111=");
   VerifyRejection(calculator, "(5)=");
+  VerifyRejection(calculator, "{5}=");
+  VerifyRejection(calculator, "π=");
+  VerifyRejection(calculator, "pi=");
+  VerifyRejection(calculator, "2π=");
+  VerifyRejection(calculator, "2pi=");
   // Expression must include at least one number.
   VerifyRejection(calculator, "()=");
+  VerifyRejection(calculator, "{}=");
   // Expression with both heading and tailing '='s should be rejected.
   VerifyRejection(calculator, "=(0-0)=");
 
@@ -108,8 +114,10 @@ TEST(CalculatorTest, BasicTest) {
   VerifyCalculation(calculator, "38+2.5=", "40.5");
   VerifyCalculation(calculator, "5.5-21=", "-15.5");
   VerifyCalculation(calculator, "4*2.1=", "8.4");
+  VerifyCalculation(calculator, "4×2.1=", "8.4");
   VerifyCalculation(calculator, "8/2=", "4");
   VerifyCalculation(calculator, "15・3=", "5");
+  VerifyCalculation(calculator, "8÷2=", "4");
   VerifyCalculation(calculator, "100%6=", "4");
   VerifyCalculation(calculator, "2^10=", "1024");
   VerifyCalculation(calculator, "4*-2=", "-8");
@@ -126,10 +134,13 @@ TEST(CalculatorTest, BasicTest) {
   VerifyCalculation(calculator, "2＾ー2=", "0.25");
   VerifyCalculation(calculator, "13％3=", "1");
   VerifyCalculation(calculator, "（1+1）*2=", "4");
+  VerifyCalculation(calculator, "｛1+1｝*2=", "4");
 
   // Expressions with more than one operator.
   VerifyCalculation(calculator, "(1+2)-4=", "-1");
+  VerifyCalculation(calculator, "{1+2}-4=", "-1");
   VerifyCalculation(calculator, "5*(2+3)=", "25");
+  VerifyCalculation(calculator, "5×{2+3}=", "25");
   VerifyCalculation(calculator, "(70-((3+2)*4))%8=", "2");
 
   // Issue 3082576: 7472.4 - 7465.6 = 6.7999999999993 is not expected.
@@ -153,9 +164,20 @@ TEST(CalculatorTest, BasicTest) {
   VerifyCalculation(calculator, "cos(0)=", "1");
   VerifyCalculation(calculator, "abs(-4.5)=", "4.5");
   VerifyCalculation(calculator, "sqrt(16)=", "4");
+  VerifyCalculation(calculator, "√(16)=", "4");
+  VerifyCalculation(calculator, "√16=", "4");
+  VerifyCalculation(calculator, "√√16=", "2");
+  VerifyCalculation(calculator, "√(9+7)=", "4");
+  VerifyCalculation(calculator, "2×√9=", "6");
 
   // Complex function combinations, floating-point args.
   VerifyCalculation(calculator, "sin(3.141592653589793/2)=", "1");
+  VerifyCalculation(calculator, "sin(π/2)=", "1");
+  VerifyCalculation(calculator, "sin(pi/2)=", "1");
+  VerifyCalculation(calculator, "cos(π)=", "-1");
+  VerifyCalculation(calculator, "cos(pi)=", "-1");
+  VerifyCalculation(calculator, "2*π=", "6.2831853");
+  VerifyCalculation(calculator, "2*pi=", "6.2831853");
   VerifyCalculation(calculator, "log(2*50)=", "2");
   VerifyCalculation(calculator, "sqrt(abs(-16))=", "4");
   VerifyCalculation(calculator, "1+log(10)=", "2");
@@ -164,8 +186,45 @@ TEST(CalculatorTest, BasicTest) {
 
   // Negative test cases.
   VerifyRejection(calculator, "sqrt(-1)=");
+  VerifyRejection(calculator, "√(-1)=");
+  VerifyRejection(calculator, "√-1=");
   VerifyRejection(calculator, "log(1+)=");
   VerifyRejection(calculator, "sin(3=");
+}
+
+TEST(CalculatorTest, UnaryMinusAndPower) {
+  Calculator calculator;
+
+  // '^' binds tighter than a unary sign on its left: -3^2 = -(3^2).
+  VerifyCalculation(calculator, "-3^2=", "-9");
+  VerifyCalculation(calculator, "=-3^2", "-9");
+  VerifyCalculation(calculator, "ー3＾2＝", "-9");
+  VerifyCalculation(calculator, "+-2^2=", "-4");
+  VerifyCalculation(calculator, "2*-3^2=", "-18");
+  VerifyCalculation(calculator, "-2^0.5=", "-1.4142136");
+  // A sign on the right operand of '^' applies to the exponent.
+  VerifyCalculation(calculator, "2^-3^2=", "0.001953125");
+  VerifyCalculation(calculator, "-2^-2=", "-0.25");
+
+  // Trailing multiplicative and additive operators bind looser than '^' and
+  // unary signs.
+  VerifyCalculation(calculator, "2^-3*4=", "0.5");
+  VerifyCalculation(calculator, "2^-2/4=", "0.0625");
+  VerifyCalculation(calculator, "2^-3+1=", "1.125");
+  VerifyCalculation(calculator, "-3^2+10=", "1");
+
+  // Parentheses still make the sign part of the base.
+  VerifyCalculation(calculator, "(-3)^2=", "9");
+  VerifyCalculation(calculator, "1-3^2=", "-8");
+  VerifyCalculation(calculator, "2^3^2=", "512");
+
+  // Non-finite power results (e.g., fractional power of a parenthesized
+  // negative base) and incomplete or malformed power expressions are rejected.
+  VerifyRejection(calculator, "(-2)^0.5=");
+  VerifyRejection(calculator, "0^-1=");
+  VerifyRejection(calculator, "2^=");
+  VerifyRejection(calculator, "2^-=");
+  VerifyRejection(calculator, "2^*3=");
 }
 
 // Test large number of queries.  Test data is located at

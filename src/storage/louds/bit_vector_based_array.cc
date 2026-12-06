@@ -31,8 +31,10 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <limits>
 
 #include "absl/log/check.h"
+#include "absl/types/span.h"
 #include "base/bits.h"
 #include "storage/louds/simple_succinct_bit_vector_index.h"
 
@@ -47,38 +49,82 @@ constexpr size_t kLb1CacheSize = 0;
 
 }  // namespace
 
-void BitVectorBasedArray::Open(const uint8_t *image) {
-  const int index_length = LoadUnalignedAdvance<uint32_t>(image);
-  const int base_length = LoadUnalignedAdvance<uint32_t>(image);
-  const int step_length = LoadUnalignedAdvance<uint32_t>(image);
-  // Check 0 padding.
-  CHECK_EQ(LoadUnalignedAdvance<uint32_t>(image), 0);
+bool BitVectorBasedArray::Open(absl::Span<const uint8_t> image) {
+  Close();
+  constexpr size_t kHeaderSize = 4 * sizeof(uint32_t);
+  if (image.size() < kHeaderSize) {
+    return false;
+  }
+  const uint8_t* ptr = image.data();
+  const uint32_t index_length = LoadUnalignedAdvance<uint32_t>(ptr);
+  const uint32_t base_length = LoadUnalignedAdvance<uint32_t>(ptr);
+  const uint32_t step_length = LoadUnalignedAdvance<uint32_t>(ptr);
+  const uint32_t padding = LoadUnalignedAdvance<uint32_t>(ptr);
 
-  index_.Init(image, index_length, kLb0CacheSize, kLb1CacheSize);
+  // SimpleSuccinctBitVectorIndex computes bit counts as `8 * length_` in `int`,
+  // reads bit vectors in 4-byte words, and evaluates `chunk_size_ * 8 *
+  // chunk_length` (`256 * ceil(length / 32)`) in `int` at its sentinel chunk.
+  // Aligning the limit down to a 32-byte chunk boundary keeps both computations
+  // strictly within `int`.
+  constexpr uint32_t kMaxIndexByteLength =
+      static_cast<uint32_t>((std::numeric_limits<int>::max() / 8) & ~int{31});
+  const bool is_valid_index_length = index_length > 0 &&
+                                     index_length <= kMaxIndexByteLength &&
+                                     (index_length % sizeof(uint32_t) == 0);
+  const size_t remaining_bytes = image.size() - kHeaderSize;
+  if (!is_valid_index_length || padding != 0 ||
+      index_length > remaining_bytes) {
+    return false;
+  }
+
+  index_.Init(ptr, static_cast<int>(index_length), kLb0CacheSize,
+              kLb1CacheSize);
   base_length_ = base_length;
   step_length_ = step_length;
-  data_ = reinterpret_cast<const char *>(image + index_length);
+  data_ = image.subspan(kHeaderSize + index_length);
+  return true;
 }
 
 void BitVectorBasedArray::Close() {
   index_.Reset();
   base_length_ = 0;
   step_length_ = 0;
-  data_ = nullptr;
+  data_ = {};
 }
 
-const char *BitVectorBasedArray::Get(size_t index, size_t *length) const {
+const char* BitVectorBasedArray::Get(size_t index, size_t* length) const {
   DCHECK(length);
-  const int bit_index = index_.Select0(index + 1);
-  const int data_index =
-      base_length_ * index + step_length_ * index_.Rank1(bit_index);
-  // Linear search.
-  int i = bit_index + 1;
-  while (index_.Get(i)) {
-    ++i;
+  const absl::Span<const uint8_t> span = GetSpan(index);
+  *length = span.size();
+  return reinterpret_cast<const char*>(span.data());
+}
+
+absl::Span<const uint8_t> BitVectorBasedArray::GetSpan(size_t index) const {
+  const int num_0bits = index_.GetNum0Bits();
+  if (num_0bits <= 1 || index >= static_cast<size_t>(num_0bits - 1))
+      [[unlikely]] {
+    return {};
   }
-  *length = base_length_ + step_length_ * (i - bit_index - 1);
-  return data_ + data_index;
+  const size_t bit_index =
+      static_cast<size_t>(index_.Select0(static_cast<int>(index + 1)));
+  // Exactly index 0-bits precede bit_index, so bit_index - index 1-bits do.
+  const size_t num_preceding_steps = bit_index - index;
+  // Linear search for the next 0-bit (guaranteed to exist in the bit vector
+  // because index + 1 < num_0bits).
+  uint64_t elem_length = base_length_;
+  for (int next_zero_bit = static_cast<int>(bit_index) + 1;
+       index_.Get(next_zero_bit); ++next_zero_bit) {
+    elem_length += step_length_;
+  }
+  const uint64_t data_offset =
+      static_cast<uint64_t>(base_length_) * index +
+      static_cast<uint64_t>(step_length_) * num_preceding_steps;
+  if (data_offset > data_.size() || elem_length > data_.size() - data_offset)
+      [[unlikely]] {
+    return {};
+  }
+  return data_.subspan(static_cast<size_t>(data_offset),
+                       static_cast<size_t>(elem_length));
 }
 
 }  // namespace louds

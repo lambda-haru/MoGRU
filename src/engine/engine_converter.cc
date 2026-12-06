@@ -48,6 +48,7 @@
 #include "absl/strings/match.h"
 #include "absl/strings/str_cat.h"
 #include "absl/strings/string_view.h"
+#include "base/port.h"
 #include "base/text_normalizer.h"
 #include "base/util.h"
 #include "base/vlog.h"
@@ -2269,7 +2270,7 @@ void EngineConverter::AppendCandidateList() {
     // always display the candidate to let user know the
     // miss spelled candidate.
     if (i < 10 && (segment.candidate(i).attributes &
-                   converter::Attribute::SPELLING_CORRECTION)) {
+                   converter::Attribute::READING_CORRECTION)) {
       candidate_list_visible_ = true;
     }
   }
@@ -2499,16 +2500,15 @@ void EngineConverter::FillCandidateWindow(
 
   // The position to display the candidate window.
   size_t position = 0;
-  std::string conversion;
   for (size_t i = 0; i < segment_index_; i += GetSegmentSpan(i)) {
     position += Util::CharsLen(GetSelectedCandidate(i).value);
   }
 
   // Temporarily added to see if this condition is really satisfied in the
   // real world or not.
-#ifdef CHANNEL_DEV
-  CHECK_LT(0, segments_.conversion_segments_size());
-#endif  // CHANNEL_DEV
+  if constexpr (port::IsChannelDev()) {
+    CHECK_LT(0, segments_.conversion_segments_size());
+  }
   if (segment_index_ >= segments_.conversion_segments_size()) {
     LOG(WARNING) << "Invalid segment_index_: " << segment_index_
                  << ", segments_size: " << segments_.conversion_segments_size();

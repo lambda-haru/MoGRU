@@ -31,7 +31,6 @@ load(
     "//:build_defs.bzl",
     "mozc_cc_library",
     "mozc_cc_test",
-    "mozc_select",
 )
 
 package(default_visibility = ["//visibility:private"])
@@ -52,7 +51,6 @@ mozc_cc_library(
         "//base:thread",
         "//base:version",
         "//base:vlog",
-        "//base/strings:assign",
         "//protocol:config_cc_proto",
         "@com_google_absl//absl/base:core_headers",
         "@com_google_absl//absl/base:no_destructor",
@@ -61,10 +59,7 @@ mozc_cc_library(
         "@com_google_absl//absl/strings:str_format",
         "@com_google_absl//absl/synchronization",
         "@com_google_absl//absl/time",
-    ] + mozc_select(windows = [
-        "//base/win32:wide_char",
-        "//base/win32:win_sandbox",
-    ]),
+    ],
 )
 
 mozc_cc_test(
@@ -77,6 +72,7 @@ mozc_cc_test(
         "//base:clock",
         "//base:clock_mock",
         "//base:file_util",
+        "//base:port",
         "//base:system_util",
         "//base:thread",
         "//base/file:temp_dir",
@@ -106,11 +102,11 @@ mozc_cc_library(
         "//base:number_util",
         "//base:util",
         "//base:vlog",
-        "//base/strings:assign",
         "//base/strings:japanese",
         "//base/strings:unicode",
         "//prediction:user_history_predictor_cc_proto",
         "//protocol:config_cc_proto",
+        "@com_google_absl//absl/algorithm:container",
         "@com_google_absl//absl/base:core_headers",
         "@com_google_absl//absl/base:no_destructor",
         "@com_google_absl//absl/container:flat_hash_map",

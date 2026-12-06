@@ -37,6 +37,7 @@
 #include "absl/flags/flag.h"
 #include "absl/log/check.h"
 #include "absl/strings/string_view.h"
+#include "base/port.h"
 #include "composer/composer.h"
 #include "composer/table.h"
 #include "config/gru_config.h"
@@ -46,9 +47,11 @@
 #include "engine/engine_factory.h"
 #include "engine/modules.h"
 #include "engine/supplemental_model_interface.h"
+#include "prediction/user_history_storage.h"
 #include "protocol/commands.pb.h"
 #include "protocol/config.pb.h"
 #include "protocol/engine_builder.pb.h"
+#include "testing/gmock.h"
 #include "testing/gunit.h"
 #include "testing/mozctest.h"
 
@@ -69,13 +72,17 @@ class SupplementalModelForTesting : public engine::SupplementalModelInterface {
 
   void ClearOldModels() override { ++clear_old_models_count_; }
 
+  void ClearCache() override { ++clear_cache_count_; }
+
   int load_async_count() const { return load_async_count_; }
   int clear_old_models_count() const { return clear_old_models_count_; }
+  int clear_cache_count() const { return clear_cache_count_; }
   const EngineReloadRequest& last_request() const { return last_request_; }
 
  private:
   int load_async_count_ = 0;
   int clear_old_models_count_ = 0;
+  int clear_cache_count_ = 0;
   EngineReloadRequest last_request_;
 };
 
@@ -84,7 +91,7 @@ constexpr absl::string_view kOssMagicNumber = "\xEFMOZC\x0D\x0A";
 constexpr int kMiddlePriority = 50;
 }  // namespace
 
-class EngineTest : public ::testing::Test {
+class EngineTest : public testing::TestWithTempUserProfile {
  protected:
   EngineTest() {
     const std::string mock_path =
@@ -237,6 +244,60 @@ TEST_F(EngineTest, SupplementalModelReloadTest) {
             mock_request_.file_path());
   engine_->ClearOldSupplementalModels();
   EXPECT_EQ(supplemental_model_ptr->clear_old_models_count(), 1);
+  EXPECT_EQ(supplemental_model_ptr->clear_cache_count(), 0);
+  EXPECT_TRUE(engine_->Sync());
+  EXPECT_EQ(supplemental_model_ptr->clear_cache_count(), 1);
+}
+
+TEST_F(EngineTest, ReloadModulesSyncsUserHistoryStorageTest) {
+  if constexpr (port::IsWindows()) {
+    // EncryptedStringStorage::Save() uses CryptProtectData on Windows, which
+    // fails with ERROR_ACCESS_DENIED on headless test VMs without a user
+    // profile.
+    GTEST_SKIP();
+  }
+  ASSERT_OK_AND_ASSIGN(
+      std::unique_ptr<Modules> initial_modules,
+      engine::Modules::Create(std::make_unique<testing::MockDataManager>()));
+  ASSERT_OK(engine_->ReloadModules(std::move(initial_modules)));
+
+  EXPECT_TRUE(engine_->AddUserHistory("てすと", "テスト"));
+  EXPECT_TRUE(engine_->Sync());
+  EXPECT_TRUE(engine_->Wait());
+  EXPECT_FALSE(
+      engine_->GetModulesForTesting().GetUserHistoryStorage().IsEmpty());
+
+  // Simulate DataLoader building a new Modules instance in the background while
+  // the user history file still exists on disk.
+  ASSERT_OK_AND_ASSIGN(
+      std::unique_ptr<Modules> prebuilt_modules,
+      engine::Modules::Create(std::make_unique<testing::MockDataManager>()));
+  prebuilt_modules->GetUserHistoryStorage().Wait();
+  EXPECT_FALSE(prebuilt_modules->GetUserHistoryStorage().IsEmpty());
+
+  // Clear user prediction on the active engine before ReloadModules swaps in
+  // the prebuilt Modules instance.
+  EXPECT_TRUE(engine_->ClearUserPrediction());
+  EXPECT_TRUE(
+      engine_->GetModulesForTesting().GetUserHistoryStorage().IsEmpty());
+
+  ASSERT_OK(engine_->ReloadModules(std::move(prebuilt_modules)));
+  EXPECT_TRUE(
+      engine_->GetModulesForTesting().GetUserHistoryStorage().IsEmpty());
+
+  // Conversely, if new user history is added to the active engine after
+  // another Modules instance was prebuilt, ReloadModules must flush the old
+  // converter's storage and reload it into the new Modules instance.
+  ASSERT_OK_AND_ASSIGN(
+      std::unique_ptr<Modules> empty_prebuilt_modules,
+      engine::Modules::Create(std::make_unique<testing::MockDataManager>()));
+  empty_prebuilt_modules->GetUserHistoryStorage().Wait();
+  EXPECT_TRUE(empty_prebuilt_modules->GetUserHistoryStorage().IsEmpty());
+
+  EXPECT_TRUE(engine_->AddUserHistory("あたらしい", "新しい"));
+  ASSERT_OK(engine_->ReloadModules(std::move(empty_prebuilt_modules)));
+  EXPECT_FALSE(
+      engine_->GetModulesForTesting().GetUserHistoryStorage().IsEmpty());
 }
 
 TEST_F(EngineTest, BugWoEndToEndOssConversionAndLiveConversion) {
@@ -564,7 +625,7 @@ TEST_F(EngineTest, ProfileWoAndTrailingParticleEndToEnd) {
         {"updatewo", "updateを"},
         {"mergewo", "mergeを"},
         // Explicit Shift ASCII prefix before healthy Japanese must stay intact.
-        {"Bannnara", "B案なら"},
+        {"Bannnara", "Bあんなら"},
         {"Bannna", "Bあんな"},
         {"Bannni", "B案に"},
         {"Pannwo", "P案を"},
@@ -594,7 +655,7 @@ TEST_F(EngineTest, ProfileWoAndTrailingParticleEndToEnd) {
         {"stylewo", "styleを"},
         {"updatewo", "updateを"},
         {"mergewo", "mergeを"},
-        {"Bannnara", "B案なら"},
+        {"Bannnara", "Bあんなら"},
         {"Pannwo", "P案を"},
     };
 

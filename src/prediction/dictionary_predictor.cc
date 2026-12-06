@@ -49,6 +49,7 @@
 #include "absl/strings/str_cat.h"
 #include "absl/strings/string_view.h"
 #include "absl/types/span.h"
+#include "base/strings/unicode.h"
 #include "base/util.h"
 #include "base/vlog.h"
 #include "composer/composer.h"
@@ -147,8 +148,7 @@ bool IsZipCodeRequest(const absl::string_view key) {
   }
 
   int num_chars = 0;
-  for (ConstChar32Iterator iter(key); !iter.Done(); iter.Next()) {
-    const char32_t c = iter.Get();
+  for (const char32_t c : Utf8AsChars32(key)) {
     if (!('0' <= c && c <= '9') && (c != '-')) {
       return false;
     }
@@ -253,10 +253,7 @@ void DictionaryPredictor::RewriteResultsForPrediction(
   }
 
   MaybeFixRealtimeTopCost(request, results);
-
-  if (!is_mixed_conversion) {
-    RemoveMissSpelledCandidates(request, results);
-  }
+  RemoveMissSpelledCandidates(request, results);
 }
 
 std::vector<Result> DictionaryPredictor::AggregateResultsForMixedConversion(
@@ -378,9 +375,15 @@ std::vector<Result> DictionaryPredictor::AggregateResultsForDesktop(
 std::vector<Result>
 DictionaryPredictor::AggregateTypingCorrectedResultsForMixedConversion(
     const ConversionRequest& request) const {
-  constexpr int kMinTypingCorrectionKeyLen = 3;
-  if (!IsTypingCorrectionEnabled(request) ||
-      Util::CharsLen(request.key()) < kMinTypingCorrectionKeyLen) {
+  constexpr int kDefaultMinTypingCorrectionKeyLen = 3;
+  const int param_min_key_len = request.request()
+                                    .decoder_experiment_params()
+                                    .typing_correction_min_key_length();
+  const int min_key_len = param_min_key_len > 0
+                              ? param_min_key_len
+                              : kDefaultMinTypingCorrectionKeyLen;
+  const int key_len = Util::CharsLen(request.key());
+  if (!IsTypingCorrectionEnabled(request) || key_len < min_key_len) {
     return {};
   }
 
@@ -394,7 +397,17 @@ DictionaryPredictor::AggregateTypingCorrectedResultsForMixedConversion(
 
   bool number_added = false;
 
+  // Typing completions are not used for the keys shorter than the default
+  // minimum length, as they are less reliable than the corrections. They are
+  // filtered here rather than with typing_completion_start_length, which also
+  // affects UserHistoryPredictor. CorrectComposition() results are cached and
+  // shared with UserHistoryPredictor.
+  const bool is_short_key = key_len < kDefaultMinTypingCorrectionKeyLen;
+
   for (const auto& query : corrected.value()) {
+    if (is_short_key && (query.type & TypeCorrectedQuery::COMPLETION)) {
+      continue;
+    }
     absl::string_view key = query.correction;
 
     // Make ConversionRequest that uses conversion_segment(0).key() as typing
@@ -648,7 +661,7 @@ std::vector<Result> DictionaryPredictor::RerankAndFilterResults(
       result.attributes |= Attribute::AUTO_PARTIAL_SUGGESTION;
     }
 
-    if ((!(result.attributes & Attribute::SPELLING_CORRECTION) &&
+    if ((!(result.attributes & Attribute::READING_CORRECTION) &&
          request_util::IsLatinInputMode(request)) ||
         (result.attributes & Attribute::SUFFIX_DICTIONARY)) {
       result.attributes |= Attribute::NO_VARIANTS_EXPANSION;
@@ -975,21 +988,23 @@ void DictionaryPredictor::SetPredictionCostForMixedConversion(
 // static
 void DictionaryPredictor::RemoveMissSpelledCandidates(
     const ConversionRequest& request, absl::Span<Result> results) {
-  const size_t request_key_len = Util::CharsLen(request.key());
-
   if (results.size() <= 1) {
     return;
   }
 
+  const bool is_mixed_conversion = IsMixedConversionEnabled(request);
+  const size_t request_key_len = Util::CharsLen(request.key());
+
   int spelling_correction_size = 5;
   for (size_t i = 0; i < results.size(); ++i) {
-    const Result& result = results[i];
-    if (!(result.attributes & Attribute::SPELLING_CORRECTION)) {
+    Result& result = results[i];
+    if (result.removed ||
+        !(result.attributes & Attribute::READING_CORRECTION)) {
       continue;
     }
 
     // Only checks at most 5 spelling corrections to avoid the case
-    // like all candidates have SPELLING_CORRECTION.
+    // like all candidates have READING_CORRECTION.
     if (--spelling_correction_size == 0) {
       return;
     }
@@ -1000,7 +1015,8 @@ void DictionaryPredictor::RemoveMissSpelledCandidates(
         continue;
       }
       const Result& target_result = results[j];
-      if (target_result.attributes & Attribute::SPELLING_CORRECTION) {
+      if (target_result.removed ||
+          (target_result.attributes & Attribute::READING_CORRECTION)) {
         continue;
       }
       if (target_result.key == result.key) {
@@ -1013,24 +1029,30 @@ void DictionaryPredictor::RemoveMissSpelledCandidates(
 
     // delete same_key_index and same_value_index
     if (!same_key_index.empty() && !same_value_index.empty()) {
-      results[i].removed = true;
-      MOZC_WORD_LOG(results[i], "Removed. same_(key|value)_index.");
-      for (const size_t k : same_key_index) {
-        results[k].removed = true;
-        MOZC_WORD_LOG(results[k], "Removed. same_(key|value)_index.");
+      result.removed = true;
+      MOZC_WORD_LOG(result, "Removed. same_(key|value)_index.");
+      // Keep literal same-key candidates (e.g., "ビックバン") on mobile.
+      if (!is_mixed_conversion) {
+        for (const size_t k : same_key_index) {
+          results[k].removed = true;
+          MOZC_WORD_LOG(results[k], "Removed. same_(key|value)_index.");
+        }
       }
     } else if (same_key_index.empty() && !same_value_index.empty()) {
-      results[i].removed = true;
-      MOZC_WORD_LOG(results[i], "Removed. same_value_index.");
+      result.removed = true;
+      MOZC_WORD_LOG(result, "Removed. same_value_index.");
     } else if (!same_key_index.empty() && same_value_index.empty()) {
-      for (const size_t k : same_key_index) {
-        results[k].removed = true;
-        MOZC_WORD_LOG(results[k], "Removed. same_key_index.");
+      // Keep literal same-key candidates (e.g., "ビックバン") on mobile.
+      if (!is_mixed_conversion) {
+        for (const size_t k : same_key_index) {
+          results[k].removed = true;
+          MOZC_WORD_LOG(results[k], "Removed. same_key_index.");
+        }
       }
       if (request_key_len <=
           filter::GetMissSpelledPosition(result.key, result.value)) {
-        results[i].removed = true;
-        MOZC_WORD_LOG(results[i], "Removed. Invalid MissSpelledPosition.");
+        result.removed = true;
+        MOZC_WORD_LOG(result, "Removed. Invalid MissSpelledPosition.");
       }
     }
   }

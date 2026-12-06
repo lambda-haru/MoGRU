@@ -38,6 +38,7 @@
 #include "absl/log/log.h"
 #include "absl/status/status.h"
 #include "absl/status/statusor.h"
+#include "absl/strings/str_cat.h"
 #include "absl/strings/string_view.h"
 #include "absl/types/span.h"
 #include "base/container/tuple.h"
@@ -50,7 +51,6 @@
 #include "dictionary/pos_id_map.h"
 #include "dictionary/pos_matcher.h"
 #include "dictionary/single_kanji_dictionary.h"
-#include "dictionary/suffix_dictionary.h"
 #include "dictionary/system/system_dictionary.h"
 #include "dictionary/system/value_dictionary.h"
 #include "dictionary/user_dictionary.h"
@@ -63,7 +63,6 @@
 using ::mozc::dictionary::DictionaryImpl;
 using ::mozc::dictionary::PosGroup;
 using ::mozc::dictionary::PosIdMap;
-using ::mozc::dictionary::SuffixDictionary;
 using ::mozc::dictionary::SystemDictionary;
 using ::mozc::dictionary::UserDictionary;
 using ::mozc::dictionary::UserPos;
@@ -90,8 +89,13 @@ absl::Status Modules::Init(std::unique_ptr<const DataManager> data_manager) {
   data_manager_ = std::move(data_manager);
 
   if (!pos_matcher_) {
-    pos_matcher_ = std::make_unique<dictionary::PosMatcher>(
-        data_manager_->GetPosMatcherData());
+    const absl::Span<const uint16_t> pos_matcher_data =
+        data_manager_->GetPosMatcherData();
+    if (!dictionary::PosMatcher::VerifyData(pos_matcher_data)) {
+      return absl::DataLossError(absl::StrCat(
+          "POS matcher data is broken: size = ", pos_matcher_data.size()));
+    }
+    pos_matcher_ = std::make_unique<dictionary::PosMatcher>(pos_matcher_data);
     RETURN_IF_NULL(pos_matcher_);
   }
 
@@ -131,12 +135,6 @@ absl::Status Modules::Init(std::unique_ptr<const DataManager> data_manager) {
     RETURN_IF_NULL(dictionary_);
   }
 
-  if (!suffix_dictionary_) {
-    suffix_dictionary_ = make_unique_from_tuples<SuffixDictionary>(
-        data_manager_->GetSuffixDictionaryData());
-    RETURN_IF_NULL(suffix_dictionary_);
-  }
-
   if (!user_history_storage_) {
     user_history_storage_ = std::make_unique<prediction::UserHistoryStorage>();
     RETURN_IF_NULL(user_history_storage_);
@@ -149,11 +147,19 @@ absl::Status Modules::Init(std::unique_ptr<const DataManager> data_manager) {
   }
   connector_ = *std::move(status_or_connector);
 
-  segmenter_ =
-      make_unique_from_tuples<Segmenter>(data_manager_->GetSegmenterData());
-  RETURN_IF_NULL(segmenter_);
+  absl::StatusOr<std::unique_ptr<Segmenter>> status_or_segmenter =
+      Segmenter::Create(data_manager_->GetSegmenterData());
+  if (!status_or_segmenter.ok()) {
+    return std::move(status_or_segmenter).status();
+  }
+  segmenter_ = *std::move(status_or_segmenter);
 
-  pos_group_ = std::make_unique<PosGroup>(data_manager_->GetPosGroupData());
+  const absl::Span<const uint8_t> pos_group_data =
+      data_manager_->GetPosGroupData();
+  if (!PosGroup::VerifyData(pos_group_data)) {
+    return absl::DataLossError("POS group data is empty");
+  }
+  pos_group_ = std::make_unique<PosGroup>(pos_group_data);
   RETURN_IF_NULL(pos_group_);
 
   {
@@ -196,7 +202,6 @@ absl::Status Modules::Init(std::unique_ptr<const DataManager> data_manager) {
   RETURN_IF_NULL(pos_id_map_);
   RETURN_IF_NULL(segmenter_);
   RETURN_IF_NULL(user_dictionary_);
-  RETURN_IF_NULL(suffix_dictionary_);
   RETURN_IF_NULL(pos_group_);
   RETURN_IF_NULL(single_kanji_dictionary_);
   RETURN_IF_NULL(user_history_storage_);
@@ -227,13 +232,6 @@ ModulesPresetBuilder& ModulesPresetBuilder::PresetUserDictionary(
     std::unique_ptr<dictionary::UserDictionaryInterface> user_dictionary) {
   DCHECK(modules_) << "Module is already initialized";
   modules_->user_dictionary_ = std::move(user_dictionary);
-  return *this;
-}
-
-ModulesPresetBuilder& ModulesPresetBuilder::PresetSuffixDictionary(
-    std::unique_ptr<dictionary::DictionaryInterface> suffix_dictionary) {
-  DCHECK(modules_) << "Module is already initialized";
-  modules_->suffix_dictionary_ = std::move(suffix_dictionary);
   return *this;
 }
 

@@ -43,16 +43,16 @@ struct Token {
 
   enum Attribute {
     NONE = 0,
-    SPELLING_CORRECTION = 1,
+    READING_CORRECTION = 1,
     LABEL_SIZE = 2,
     // * CAUTION *
     // If you are going to add new attributes, make sure that they have larger
     // values than LABEL_SIZE!! The attributes having less values than it are
     // tightly integrated with the system dictionary codec.
 
+    // SUFFIX_DICTIONARY (1 << 6) is deleted.
     // The following attribute is not stored in the system dictionary but is
     // added by dictionary modules when looking up from user dictionary.
-    SUFFIX_DICTIONARY = 1 << 6,
     USER_DICTIONARY = 1 << 7,
   };
 

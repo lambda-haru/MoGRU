@@ -109,6 +109,7 @@ mozc_cc_qt_library(
     ],
     deps = [
         ":encoding_util",
+        "//base:port",
         "//base:system_util",
         "//base:util",
         "//base:version",
@@ -193,6 +194,7 @@ mozc_cc_qt_library(
         ":gui_base",
         "//base:file_stream",
         "//base:process_mutex",
+        "//base:system_util",
         "//base:util",
         "//base:version",
         "//ipc",
@@ -202,7 +204,6 @@ mozc_cc_qt_library(
     ] + mozc_select(
         windows = [
             ":win_util",
-            "//base:system_util",
             "//base/win32:wide_char",
             "@com_microsoft_wil//:wil",
         ],
@@ -213,7 +214,9 @@ mozc_cc_library(
     name = "stats_config_util",
     srcs = ["stats_config_util.cc"],
     hdrs = ["stats_config_util.h"],
-    deps = mozc_select(
+    deps = [
+        "//base:port",
+    ] + mozc_select(
         apple = [
             "@com_google_absl//absl/strings",
             "@com_google_absl//absl/synchronization",
@@ -230,6 +233,7 @@ mozc_cc_test(
     srcs = ["stats_config_util_test.cc"],
     deps = [
         ":stats_config_util",
+        "//base:port",
         "//testing:gunit_main",
     ] + mozc_select(
         macos = [

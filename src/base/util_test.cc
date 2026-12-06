@@ -76,6 +76,17 @@ TYPED_TEST(TypedUtilTest, AppendUtf8Chars) {
     Util::AppendUtf8Chars(joined_string, output);
     EXPECT_THAT(output, ElementsAre("x", "y", "z", "a", "あ", "亜", "\n", "a"));
   }
+  {
+    // Truncated or invalid UTF-8 sequences must not read out of bounds or
+    // fail DCHECKs.
+    std::vector<StrType> output;
+    Util::AppendUtf8Chars("\xE3", output);
+    Util::AppendUtf8Chars("\xF0\x9F", output);
+    Util::AppendUtf8Chars("\x80", output);
+    Util::AppendUtf8Chars("a\xE3\x81!", output);
+    EXPECT_THAT(output,
+                ElementsAre("\xE3", "\xF0\x9F", "\x80", "a", "\xE3\x81", "!"));
+  }
 }
 
 TEST(UtilTest, SplitStringToUtf8Chars) {
@@ -92,6 +103,11 @@ TEST(UtilTest, SplitStringToUtf8Chars) {
     const std::vector<std::string> output =
         Util::SplitStringToUtf8Chars(joined_string);
     EXPECT_THAT(output, ElementsAreArray(kInputs));
+  }
+  {
+    EXPECT_THAT(Util::SplitStringToUtf8Chars("\xE3"), ElementsAre("\xE3"));
+    EXPECT_THAT(Util::SplitStringToUtf8Chars("\xF0\x9F"),
+                ElementsAre("\xF0\x9F"));
   }
 }
 
@@ -239,6 +255,10 @@ TEST(UtilTest, LowerString) {
   std::string s2 = "ＴｅＳＴ＠ＡＢＣＸＹＺ［｀ａｂｃｘｙｚ｛";
   Util::LowerString(&s2);
   EXPECT_EQ(s2, "ｔｅｓｔ＠ａｂｃｘｙｚ［｀ａｂｃｘｙｚ｛");
+
+  std::string s3 = "TeSTＴｅＳＴあ";
+  Util::LowerString(&s3);
+  EXPECT_EQ(s3, "testｔｅｓｔあ");
 }
 
 TEST(UtilTest, UpperString) {
@@ -249,6 +269,10 @@ TEST(UtilTest, UpperString) {
   std::string s2 = "ＴｅＳＴ＠ＡＢＣＸＹＺ［｀ａｂｃｘｙｚ｛";
   Util::UpperString(&s2);
   EXPECT_EQ(s2, "ＴＥＳＴ＠ＡＢＣＸＹＺ［｀ＡＢＣＸＹＺ｛");
+
+  std::string s3 = "TeSTＴｅＳＴあ";
+  Util::UpperString(&s3);
+  EXPECT_EQ(s3, "TESTＴＥＳＴあ");
 }
 
 TEST(UtilTest, CapitalizeString) {
@@ -502,8 +526,6 @@ TEST(UtilTest, Utf8SubString3) {
 }
 
 TEST(UtilTest, StripUtf8Bom) {
-  std::string line;
-
   // Should be stripped.
   EXPECT_EQ(Util::StripUtf8Bom("\xef\xbb\xbf"
                                "abc"),

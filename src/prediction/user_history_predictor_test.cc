@@ -48,7 +48,6 @@
 #include "absl/log/check.h"
 #include "absl/log/log.h"
 #include "absl/random/random.h"
-#include "absl/strings/match.h"
 #include "absl/strings/str_cat.h"
 #include "absl/strings/str_format.h"
 #include "absl/strings/str_join.h"
@@ -120,7 +119,7 @@ class MockRealtimeDecoder : public RealtimeDecoder {
   MOCK_METHOD(std::optional<Result>, DecodeSuffix,
               (const ConversionRequest& request, uint16_t prefix_rid,
                absl::string_view suffix),
-              (const.override));
+              (const, override));
 };
 
 }  // namespace
@@ -2570,15 +2569,7 @@ std::string RemoveLastCodepointCharacter(absl::string_view input) {
   if (codepoint_count == 0) {
     return "";
   }
-
-  size_t codepoint_processed = 0;
-  std::string output;
-  for (ConstChar32Iterator iter(input);
-       !iter.Done() && (codepoint_processed < codepoint_count - 1);
-       iter.Next(), ++codepoint_processed) {
-    Util::CodepointToUtf8Append(iter.Get(), &output);
-  }
-  return output;
+  return std::string(strings::Utf8Substring(input, 0, codepoint_count - 1));
 }
 
 struct PrivacySensitiveTestData {
@@ -3071,7 +3062,7 @@ TEST_F(UserHistoryPredictorTest, ExpandedLookupExact) {
   for (absl::string_view entry_key : kTestData) {
     entry.set_key(entry_key);
     for (absl::string_view query_key : kTestData) {
-      const bool expecetd = absl::StartsWith(entry_key, query_key);
+      const bool expecetd = entry_key.starts_with(query_key);
       EXPECT_EQ(
           predictor_peer.LookupEntry(convreq, query_key, query_key, nullptr,
                                      entry, nullptr, !kExactMatchOnly, results),
@@ -5573,8 +5564,8 @@ TEST_F(UserHistoryPredictorTest, PartialRevert) {
     auto add_segment = [&](absl::string_view key, absl::string_view value,
                            absl::string_view content_key,
                            absl::string_view content_value) {
-      ASSERT_TRUE(absl::StartsWith(key, content_key));
-      ASSERT_TRUE(absl::StartsWith(value, content_value));
+      ASSERT_TRUE(key.starts_with(content_key));
+      ASSERT_TRUE(value.starts_with(content_value));
       absl::StrAppend(&result.key, key);
       absl::StrAppend(&result.value, value);
       result.inner_segment_boundary.emplace_back(
@@ -5633,7 +5624,7 @@ TEST_F(UserHistoryPredictorTest, PartialRevert) {
 
     results = suggest_with_context("さとう", "佐藤さんは京都大学を");
     EXPECT_FALSE(results.empty());
-    EXPECT_TRUE(absl::StartsWith(results[0].value, "佐藤さん"));
+    EXPECT_THAT(results[0].value, ::testing::StartsWith("佐藤さん"));
 
     EXPECT_TRUE(has_entry("さとうさんは", "佐藤さんは"));
     EXPECT_TRUE(has_entry("さとうさん", "佐藤さん"));
@@ -5771,7 +5762,7 @@ TEST_F(UserHistoryPredictorTest, PartialRevert) {
 
     results = suggest_with_context("さとう", "佐藤さんは京都大学を \n\r　");
     EXPECT_FALSE(results.empty());
-    EXPECT_TRUE(absl::StartsWith(results[0].value, "佐藤さん"));
+    EXPECT_THAT(results[0].value, ::testing::StartsWith("佐藤さん"));
 
     EXPECT_TRUE(has_entry("さとうさんは", "佐藤さんは"));
     EXPECT_TRUE(has_entry("さとうさん", "佐藤さん"));
@@ -6769,6 +6760,107 @@ TEST_F(UserHistoryPredictorTest, ProfileSeparationTest) {
       "", /*allow_in_test=*/true);
   FileUtil::UnlinkIfExists(test_cfg).IgnoreError();
   config::GruConfigManager::InvalidateConfigCache();
+}
+
+// Tests that deleting a long history entry exceeding 256 bytes (up to 1024
+// bytes) succeeds because the whole sentence is stored in user history storage.
+TEST_F(UserHistoryPredictorTest, ClearHistoryEntryOnLongSentenceOver256Bytes) {
+  UserHistoryPredictor* predictor = GetUserHistoryPredictorWithClearedHistory();
+
+  // Create a long sentence exceeding 256 bytes.
+  // 10 segments of 35 bytes each = 350 bytes (> 256 bytes, <= 1024 bytes).
+  SegmentsProxy segments_proxy;
+  std::string full_key;
+  std::string full_value;
+  for (int i = 0; i < 10; ++i) {
+    const std::string seg_key =
+        absl::StrFormat("きー%02dあいうえおかきくけ", i);
+    const std::string seg_val =
+        absl::StrFormat("値ー%02dアイウエオカキクケ", i);
+    segments_proxy.AddSegment(seg_key);
+    segments_proxy.AddCandidate(i, seg_val);
+    absl::StrAppend(&full_key, seg_key);
+    absl::StrAppend(&full_value, seg_val);
+  }
+  ASSERT_GT(full_key.size(), 256);
+  ASSERT_GT(full_value.size(), 256);
+  ASSERT_LE(full_key.size(), 1024);
+  ASSERT_LE(full_value.size(), 1024);
+
+  composer_.Reset();
+  composer_.SetPreeditTextForTestOnly(full_key);
+  const ConversionRequest convreq =
+      CreateConversionRequest(composer_, segments_proxy);
+  predictor->Finish(convreq, segments_proxy.MakeLearningResults(), kRevertId);
+
+  // User attempts to delete this candidate via Ctrl+Del.
+  EXPECT_TRUE(predictor->ClearHistoryEntry(full_key, full_value));
+}
+
+// Reproduces the issue where RemoveNgramChain exhibits exponential search /
+// hang / crash when the history graph contains a cycle and the target key is
+// long.
+TEST_F(UserHistoryPredictorTest,
+       RemoveNgramChainExponentialSearchOnLoopWithLongKey) {
+  UserHistoryPredictor* predictor = GetUserHistoryPredictorWithClearedHistory();
+  UserHistoryPredictorTestPeer predictor_peer(*predictor);
+
+  // Set up a fully connected 3-node cycle:
+  // Every node connects to the other two nodes (2 branches per step).
+  UserHistoryPredictor::Entry* a = InsertEntry(predictor, "a", "A");
+  UserHistoryPredictor::Entry* b = InsertEntry(predictor, "b", "B");
+  UserHistoryPredictor::Entry* c = InsertEntry(predictor, "c", "C");
+
+  a->add_next_entry_fps(UserHistoryStorage::Fingerprint(*b));
+  a->add_next_entry_fps(UserHistoryStorage::Fingerprint(*c));
+  b->add_next_entry_fps(UserHistoryStorage::Fingerprint(*a));
+  b->add_next_entry_fps(UserHistoryStorage::Fingerprint(*c));
+  c->add_next_entry_fps(UserHistoryStorage::Fingerprint(*a));
+  c->add_next_entry_fps(UserHistoryStorage::Fingerprint(*b));
+
+  // Target key starts with "a" but diverges immediately.
+  // With 2 choices at every step, DFS without cycle detection and prefix checks
+  // explores 2^24 = 16,777,216 paths for length 25.
+  // This takes thousands of milliseconds instead of terminating in < 1ms,
+  // demonstrating the exponential blowup that causes hangs/crashes on long
+  // histories.
+  const std::string target_key = "a" + std::string(24, 'x');
+  const std::string target_value = "A" + std::string(24, 'x');
+
+  const absl::Time start = absl::Now();
+  EXPECT_FALSE(predictor_peer.RemoveNgramChain(target_key, target_value, *a));
+  const absl::Duration elapsed = absl::Now() - start;
+
+  // Generous threshold to detect exponential blowup while avoiding flakes
+  // under sanitizers/VM load.
+  EXPECT_LT(elapsed, absl::Seconds(1));
+}
+
+// Tests that RemoveNgramChain safely handles cycles where nodes have matching
+// prefixes without infinite recursion or duplicate traversal.
+TEST_F(UserHistoryPredictorTest,
+       RemoveNgramChainHandlesCycleWithMatchingPrefix) {
+  UserHistoryPredictor* predictor = GetUserHistoryPredictorWithClearedHistory();
+  UserHistoryPredictorTestPeer predictor_peer(*predictor);
+
+  // Set up a mutual cycle between two distinct nodes matching "a" sequences:
+  // a ("aa", "AA") <--> b ("a", "A")
+  UserHistoryPredictor::Entry* a = InsertEntry(predictor, "aa", "AA");
+  UserHistoryPredictor::Entry* b = InsertEntry(predictor, "a", "A");
+  a->add_next_entry_fps(UserHistoryStorage::Fingerprint(*b));
+  b->add_next_entry_fps(UserHistoryStorage::Fingerprint(*a));
+
+  // Target key is a sequence of "a"s. Both "aa" and "a" match the prefix at
+  // every step, so prefix pruning alone does not stop the cycle.
+  // State memoization prevents re-exploring visited states and terminates.
+  const std::string target_key = std::string(10, 'a');
+  const std::string target_value = std::string(10, 'A');
+
+  const absl::Time start = absl::Now();
+  EXPECT_FALSE(predictor_peer.RemoveNgramChain(target_key, target_value, *a));
+  const absl::Duration elapsed = absl::Now() - start;
+
+  EXPECT_LT(elapsed, absl::Seconds(1));
 }
 
 }  // namespace mozc::prediction

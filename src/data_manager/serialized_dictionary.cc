@@ -40,6 +40,7 @@
 #include <utility>
 #include <vector>
 
+#include "absl/algorithm/container.h"
 #include "absl/container/btree_map.h"
 #include "absl/log/check.h"
 #include "absl/strings/str_split.h"
@@ -74,13 +75,13 @@ void LoadTokens(std::istream* ifs, std::map<std::string, TokenList>* dic) {
     (*dic)[key].push_back(std::move(token));
   }
 
-  for (auto& kv : *dic) {
-    std::sort(kv.second.begin(), kv.second.end(),
-              // Compare by cost.
-              [](const std::unique_ptr<CompilerToken>& t1,
-                 const std::unique_ptr<CompilerToken>& t2) {
-                return t1->cost < t2->cost;
-              });
+  for (auto& [_, token_list] : *dic) {
+    absl::c_sort(token_list,
+                 // Compare by cost.
+                 [](const std::unique_ptr<CompilerToken>& t1,
+                    const std::unique_ptr<CompilerToken>& t2) {
+                   return t1->cost < t2->cost;
+                 });
   }
 }
 
@@ -218,14 +219,13 @@ bool SerializedDictionary::VerifyData(absl::string_view token_array_data,
   if (!string_array.Init(string_array_data)) {
     return false;
   }
-  for (const char* ptr = token_array_data.data();
-       ptr != token_array_data.data() + token_array_data.size();
-       ptr += kTokenByteLength) {
-    const uint32_t* u32_ptr = reinterpret_cast<const uint32_t*>(ptr);
-    if (u32_ptr[0] >= string_array.size() ||
-        u32_ptr[1] >= string_array.size() ||
-        u32_ptr[2] >= string_array.size() ||
-        u32_ptr[3] >= string_array.size()) {
+  for (size_t offset = 0; offset < token_array_data.size();
+       offset += kTokenByteLength) {
+    const char* ptr = token_array_data.data() + offset;
+    if (LoadUnaligned<uint32_t>(ptr) >= string_array.size() ||
+        LoadUnaligned<uint32_t>(ptr + 4) >= string_array.size() ||
+        LoadUnaligned<uint32_t>(ptr + 8) >= string_array.size() ||
+        LoadUnaligned<uint32_t>(ptr + 12) >= string_array.size()) {
       return false;
     }
   }

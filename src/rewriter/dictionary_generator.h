@@ -69,9 +69,6 @@ struct Token {
 };
 
 bool operator==(const Token& lhs, const Token& rhs);
-inline bool operator!=(const Token& lhs, const Token& rhs) {
-  return !(lhs == rhs);
-}
 // Sort by keys first.  Key represents the reading of the token. If the keys are
 // equal, sorting keys are used.  Sorting keys are typically character encodings
 // like CP932, Unicode, etc. If the both keys are equal, values (encoded in
@@ -84,7 +81,7 @@ class DictionaryGenerator {
                       dictionary::PosMatcher pos_matcher);
 
   DictionaryGenerator(DictionaryGenerator&&) = default;
-  DictionaryGenerator& operator=(DictionaryGenerator&&) = default;
+  DictionaryGenerator& operator=(DictionaryGenerator&&) = delete;
 
   // Add the token into the pool.
   const Token& AddToken(Token token);

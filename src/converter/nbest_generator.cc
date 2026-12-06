@@ -193,17 +193,14 @@ void NBestGenerator<TConnector>::MakeCandidate(
       //  b) compound-based reranking.
       candidate.attributes |= Attribute::CONTEXT_SENSITIVE;
     }
-    if (node->attributes & Node::SPELLING_CORRECTION) {
-      candidate.attributes |= Attribute::SPELLING_CORRECTION;
+    if (node->attributes & Node::READING_CORRECTION) {
+      candidate.attributes |= Attribute::READING_CORRECTION;
     }
     if (node->attributes & Node::NO_VARIANTS_EXPANSION) {
       candidate.attributes |= Attribute::NO_VARIANTS_EXPANSION;
     }
     if (node->attributes & Node::USER_DICTIONARY) {
       candidate.attributes |= Attribute::USER_DICTIONARY;
-    }
-    if (node->attributes & Node::SUFFIX_DICTIONARY) {
-      candidate.attributes |= Attribute::SUFFIX_DICTIONARY;
     }
     if (node->attributes & Node::KEY_EXPANDED) {
       candidate.attributes |= Attribute::KEY_EXPANDED_IN_DICTIONARY;

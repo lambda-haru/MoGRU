@@ -33,10 +33,10 @@
 #include <TargetConditionals.h>
 
 #include <string>
+#include <utility>
 
 #include "absl/log/check.h"
 #include "absl/log/log.h"
-#include "absl/strings/match.h"
 #include "absl/strings/str_cat.h"
 #include "absl/strings/string_view.h"
 #include "base/const.h"
@@ -164,6 +164,14 @@ std::string MacUtil::GetOSVersionString() {
         cStringUsingEncoding:NSUTF8StringEncoding]);
   }
   return version;
+}
+
+std::pair<int, int> MacUtil::GetOSVersion() {
+  @autoreleasepool {
+    NSOperatingSystemVersion os_version = [[NSProcessInfo processInfo] operatingSystemVersion];
+    return std::make_pair(static_cast<int>(os_version.majorVersion),
+                          static_cast<int>(os_version.minorVersion));
+  }
 }
 
 std::string MacUtil::GetServerDirectory() { return kServerDirectory; }
@@ -393,8 +401,8 @@ bool MacUtil::IsSuppressSuggestionWindow(const std::string &name, const std::str
   // of IMKStateSetting Protocol is not called when the user changes the
   // browsing tab.
   return (("Google Chrome" == owner) || ("Safari" == owner)) &&
-         (("Google" == name) || absl::EndsWith(name, " - Google 検索") ||
-          absl::EndsWith(name, " - Google Search"));
+         (("Google" == name) || name.ends_with(" - Google 検索") ||
+          name.ends_with(" - Google Search"));
 }
 #endif  // TARGET_OS_IPHONE
 

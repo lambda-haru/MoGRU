@@ -68,7 +68,6 @@ mozc_cc_library(
         "//base:util",
         "//base:vlog",
         "//base/container:flat_multimap",
-        "//base/strings:assign",
         "//base/strings:unicode",
         "//config:character_form_manager",
         "//config:config_handler",
@@ -134,6 +133,7 @@ mozc_cc_library(
         "//base/container:trie",
         "//protocol:commands_cc_proto",
         "//protocol:config_cc_proto",
+        "@com_google_absl//absl/algorithm:container",
         "@com_google_absl//absl/base:no_destructor",
         "@com_google_absl//absl/base:nullability",
         "@com_google_absl//absl/container:flat_hash_map",
@@ -242,6 +242,26 @@ mozc_cc_test(
     ],
 )
 
+mozc_cc_test(
+    name = "composer_benchmark_test",
+    size = "small",
+    srcs = ["composer_benchmark_test.cc"],
+    stamp = 1,
+    tags = ["manual"],
+    deps = [
+        ":composer",
+        ":key_parser",
+        ":table",
+        "//config:character_form_manager",
+        "//protocol:commands_cc_proto",
+        "//protocol:config_cc_proto",
+        "//testing:gunit_main",
+        "@com_google_absl//absl/random",
+        "@com_google_absl//absl/random:distributions",
+        "@com_google_absl//absl/strings",
+    ],
+)
+
 mozc_cc_library(
     name = "char_chunk",
     srcs = [
@@ -255,7 +275,6 @@ mozc_cc_library(
         ":transliterators",
         "//base:thread",
         "//base:util",
-        "//base/strings:assign",
         "//base/strings:unicode",
         "@com_google_absl//absl/base:core_headers",
         "@com_google_absl//absl/container:btree",
@@ -277,7 +296,6 @@ mozc_cc_library(
         "//base:japanese_util",
         "//base:util",
         "//base:vlog",
-        "//base/strings:assign",
         "//config:character_form_manager",
         "@com_google_absl//absl/log",
         "@com_google_absl//absl/log:check",
@@ -324,7 +342,6 @@ mozc_cc_library(
         ":table",
         "//base:util",
         "//base/protobuf:repeated_ptr_field",
-        "//base/strings:assign",
         "//protocol:commands_cc_proto",
         "@com_google_absl//absl/log",
         "@com_google_absl//absl/strings",
@@ -428,7 +445,7 @@ mozc_cc_library(
     deps = [
         "//base:util",
         "@com_google_absl//absl/container:flat_hash_map",
-        "@com_google_absl//absl/functional:any_invocable",
+        "@com_google_absl//absl/functional:function_ref",
         "@com_google_absl//absl/log",
         "@com_google_absl//absl/strings",
     ],

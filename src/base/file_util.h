@@ -39,18 +39,12 @@
 #include "absl/strings/string_view.h"
 #include "absl/types/span.h"
 
-#ifdef _WIN32
-#include <windows.h>
-#endif  // _WIN32
-
-// Ad-hoc workaround against macro problem on Windows.
-// On Windows, following macros, defined when you include <windows.h>,
-// should be removed here because they affects the method name definition of
-// Util class.
-// TODO(yukawa): Use different method name if applicable.
+// If <windows.h> was included before this header, undefine its function-name
+// macros so FileUtilInterface and FileUtil method names are not renamed to *W.
 #undef CreateDirectory
 #undef RemoveDirectory
 #undef CopyFile
+#undef CreateHardLink
 
 namespace mozc {
 
@@ -116,12 +110,15 @@ class FileUtil {
   // Returns true if the directory exists.
   static absl::Status DirectoryExists(absl::string_view dirname);
 
-#ifdef _WIN32
   // Adds file attributes to the file to hide it.
   // FILE_ATTRIBUTE_NORMAL will be removed.
+  // On non-Windows platforms, this is a placeholder stub and always returns
+  // true.
   static bool HideFile(absl::string_view filename);
+
+#ifdef _WIN32
   static bool HideFileWithExtraAttributes(absl::string_view filename,
-                                          DWORD extra_attributes);
+                                          uint32_t extra_attributes);
 #endif  // _WIN32
 
   // Copies a file to another file, using mmap internally.

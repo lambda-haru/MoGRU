@@ -39,6 +39,7 @@
 #include "absl/synchronization/mutex.h"
 #include "base/vlog.h"
 #include "protocol/renderer_command.pb.h"
+#include "renderer/win32/text_renderer.h"
 #include "renderer/win32/window_manager.h"
 
 namespace mozc {
@@ -60,8 +61,8 @@ bool IsTSFMessage(const commands::RendererCommand& command) {
 
 namespace win32 {
 
-Win32Server::Win32Server()
-    : event_(nullptr), window_manager_(new WindowManager) {
+Win32Server::Win32Server(TextRenderer* text_renderer)
+    : event_(nullptr), window_manager_(new WindowManager(text_renderer)) {
   // Manual reset event to notify we have a renderer command
   // to be handled in the UI thread.
   // The renderer command is serialized into "message_".
@@ -75,7 +76,7 @@ Win32Server::~Win32Server() { ::CloseHandle(event_); }
 void Win32Server::AsyncHide() {
   {
     // Cancel the remaining event
-    absl::MutexLock l(&mutex_);
+    absl::MutexLock l(mutex_);
     ::ResetEvent(event_);
   }
   window_manager_->AsyncHideAllWindows();
@@ -84,7 +85,7 @@ void Win32Server::AsyncHide() {
 void Win32Server::AsyncQuit() {
   {
     // Cancel the remaining event
-    absl::MutexLock l(&mutex_);
+    absl::MutexLock l(mutex_);
     ::ResetEvent(event_);
   }
   window_manager_->AsyncQuitAllWindows();
@@ -133,7 +134,7 @@ void Win32Server::SetSendCommandInterface(
 
 bool Win32Server::AsyncExecCommand(absl::string_view proto_message) {
   // Take the ownership of |proto_message|.
-  absl::MutexLock l(&mutex_);
+  absl::MutexLock l(mutex_);
   if (message_ == proto_message) {
     // This is exactly the same to the previous message. Theoretically it is
     // safe to do nothing here.
@@ -173,7 +174,7 @@ int Win32Server::StartMessageLoop() {
       // stored in "message_"
       std::string message;
       {
-        absl::MutexLock l(&mutex_);
+        absl::MutexLock l(mutex_);
         message.assign(message_);
         ::ResetEvent(event_);
       }

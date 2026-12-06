@@ -44,6 +44,8 @@
 #include "absl/strings/string_view.h"
 #include "absl/time/time.h"
 #include "base/clock.h"
+#include "base/port.h"
+#include "base/strings/unicode.h"
 #include "base/util.h"
 #include "composer/composer.h"
 #include "composer/key_event_util.h"
@@ -227,21 +229,20 @@ std::unique_ptr<ImeContext> Session::CreateContext(
   auto context = std::make_unique<ImeContext>(engine.CreateEngineConverter());
   context->set_create_time(Clock::GetAbslTime());
 
-#ifdef _WIN32
-  // On Windows session is started with direct mode.
-  // FIXME(toshiyuki): Ditto for Mac after verifying on Mac.
-  context->set_state(ImeContext::DIRECT);
-#else   // _WIN32
-  context->set_state(ImeContext::PRECOMPOSITION);
-#endif  // _WIN32
+  if constexpr (port::IsWindows()) {
+    // On Windows session is started with direct mode.
+    // FIXME(toshiyuki): Ditto for Mac after verifying on Mac.
+    context->set_state(ImeContext::DIRECT);
+  } else {
+    context->set_state(ImeContext::PRECOMPOSITION);
+  }
 
   // TODO(team): Remove #if based behavior change for cascading window.
   // Tests for session layer (session_handler_scenario_test, etc) can be
   // unstable.
-#if (defined(TARGET_OS_IPHONE) && TARGET_OS_IPHONE) || defined(__linux__) || \
-    defined(__wasm__)
-  context->mutable_converter()->set_use_cascading_window(false);
-#endif  // TARGET_OS_IPHONE || __linux__ || __wasm__
+  if constexpr (port::IsIos() || port::IsLinuxBase() || port::IsWasm()) {
+    context->mutable_converter()->set_use_cascading_window(false);
+  }
 
   return context;
 }
@@ -1010,15 +1011,14 @@ void Session::UpdatePreferences(commands::Command* command) {
         config.selection_shortcut());
   }
 
-#if (defined(TARGET_OS_IPHONE) && TARGET_OS_IPHONE) || defined(__linux__) || \
-    defined(__wasm__)
-  context_->mutable_converter()->set_use_cascading_window(false);
-#else   // TARGET_OS_IPHONE || __linux__ || __wasm__
-  if (config.has_use_cascading_window()) {
-    context_->mutable_converter()->set_use_cascading_window(
-        config.use_cascading_window());
+  if constexpr (port::IsIos() || port::IsLinuxBase() || port::IsWasm()) {
+    context_->mutable_converter()->set_use_cascading_window(false);
+  } else {
+    if (config.has_use_cascading_window()) {
+      context_->mutable_converter()->set_use_cascading_window(
+          config.use_cascading_window());
+    }
   }
-#endif  // TARGET_OS_IPHONE || __linux__ || __wasm__
 }
 
 bool Session::IMEOn(commands::Command* command) {
@@ -1225,12 +1225,12 @@ bool Session::ConvertReverse(commands::Command* command) {
   const std::string& composition = command->input().command().text();
 
   // Validate before requesting reverse conversion
-  if (!Util::IsValidUtf8(composition)) {
+  if (!strings::IsValidUtf8(composition)) {
     DLOG(INFO) << "Input is not valid text as utf8";
     return DoNothing(command);
   }
-  for (ConstChar32Iterator iter(composition); !iter.Done(); iter.Next()) {
-    if (!Util::IsAcceptableCharacterAsCandidate(iter.Get())) {
+  for (const char32_t codepoint : Utf8AsChars32(composition)) {
+    if (!Util::IsAcceptableCharacterAsCandidate(codepoint)) {
       DLOG(INFO)
           << "Input contains characters not suitable for reverse conversion";
       return DoNothing(command);

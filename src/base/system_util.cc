@@ -72,6 +72,9 @@
 
 #include "base/win32/wide_char.h"
 #include "base/win32/win_util.h"
+
+// <windows.h> defines CreateDirectory as CreateDirectoryW.
+#undef CreateDirectory
 #else  // _WIN32
 #include <pwd.h>
 #include <sys/mman.h>
@@ -640,6 +643,22 @@ void SystemUtil::DisableIME() {
   // Windows Vista and later.
   // https://msdn.microsoft.com/en-us/library/windows/desktop/dd318537.aspx
   ::ImmDisableIME(-1);
+#endif  // _WIN32
+}
+
+uint32_t SystemUtil::GetProcessId() {
+#if defined(_WIN32)
+  return static_cast<uint32_t>(::GetCurrentProcessId());
+#else   // _WIN32
+  return static_cast<uint32_t>(::getpid());
+#endif  // _WIN32
+}
+
+uint32_t SystemUtil::GetThreadIdForWindows() {
+#if defined(_WIN32)
+  return static_cast<uint32_t>(::GetCurrentThreadId());
+#else   // _WIN32
+  return 0;
 #endif  // _WIN32
 }
 

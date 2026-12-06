@@ -50,7 +50,6 @@
 #include "base/clock.h"
 #include "base/container/flat_multimap.h"
 #include "base/japanese_util.h"
-#include "base/strings/assign.h"
 #include "base/strings/unicode.h"
 #include "base/util.h"
 #include "base/vlog.h"
@@ -954,7 +953,7 @@ bool Composer::InsertCharacterKeyEvent(const commands::KeyEvent& key) {
   // If only SHIFT is pressed, this is used to revert back to the
   // previous input mode.
   if (!key.has_key_code()) {
-    for (size_t i = 0; key.modifier_keys_size(); ++i) {
+    for (size_t i = 0; i < key.modifier_keys_size(); ++i) {
       if (key.modifier_keys(i) == commands::KeyEvent::SHIFT) {
         // TODO(komatsu): Enable to customize the behavior.
         SetInputMode(comeback_input_mode_);
@@ -1310,8 +1309,7 @@ bool Composer::TransformCharactersForNumbers(std::string* query) {
   // flags to determine whether continue to the next step.
   bool has_symbols = false;
   bool has_alphanumerics = false;
-  for (ConstChar32Iterator iter(*query); !iter.Done(); iter.Next()) {
-    const char32_t one_char = iter.Get();
+  for (const char32_t one_char : Utf8AsChars32(*query)) {
     switch (one_char) {
       case 0x30FC:  // "ー"
         has_symbols = true;
@@ -1368,7 +1366,7 @@ bool Composer::TransformCharactersForNumbers(std::string* query) {
   bool transformed = false;
   size_t i = 0;
   std::string append_char;
-  for (ConstChar32Iterator iter(*query); !iter.Done(); iter.Next(), ++i) {
+  for (const char32_t codepoint : Utf8AsChars32(*query)) {
     append_char.clear();
     switch (char_scripts[i]) {
       case JA_HYPHEN: {
@@ -1439,12 +1437,13 @@ bool Composer::TransformCharactersForNumbers(std::string* query) {
 
     if (append_char.empty()) {
       // Append one character.
-      Util::CodepointToUtf8Append(iter.Get(), &transformed_query);
+      Util::CodepointToUtf8Append(codepoint, &transformed_query);
     } else {
       // Append the transformed character.
       transformed_query.append(append_char);
       transformed = true;
     }
+    ++i;
   }
   if (!transformed) {
     return false;
@@ -1487,7 +1486,7 @@ bool Composer::IsToggleable() const {
 }
 
 void Composer::set_source_text(const absl::string_view source_text) {
-  strings::Assign(source_text_, source_text);
+  source_text_ = source_text;
 }
 
 void Composer::SetInputFieldType(commands::Context::InputFieldType type) {

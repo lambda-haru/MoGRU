@@ -125,41 +125,6 @@ mozc_cc_library(
 )
 
 mozc_cc_library(
-    name = "codegen_bytearray_stream",
-    srcs = ["codegen_bytearray_stream.cc"],
-    hdrs = ["codegen_bytearray_stream.h"],
-    tags = ["noandroid"],
-    target_compatible_with = mozc_select(
-        android = ["@platforms//:incompatible"],
-        default = [],
-    ),
-    visibility = ["//:__subpackages__"],
-    deps = [
-        "@com_google_absl//absl/base:core_headers",
-        "@com_google_absl//absl/strings",
-        "@com_google_absl//absl/strings:str_format",
-    ],
-)
-
-mozc_cc_test(
-    name = "codegen_bytearray_stream_test",
-    size = "small",
-    srcs = ["codegen_bytearray_stream_test.cc"],
-    tags = ["noandroid"],
-    target_compatible_with = mozc_select(
-        android = ["@platforms//:incompatible"],
-        default = [],
-    ),
-    visibility = ["//visibility:private"],
-    deps = [
-        ":codegen_bytearray_stream",
-        "//testing:gunit_main",
-        "@com_google_absl//absl/strings",
-        "@com_google_absl//absl/strings:str_format",
-    ],
-)
-
-mozc_cc_library(
     name = "hash",
     srcs = ["hash.cc"],
     hdrs = ["hash.h"],
@@ -312,6 +277,7 @@ mozc_cc_test(
     srcs = ["number_util_test.cc"],
     deps = [
         ":number_util",
+        ":port",
         "//testing:gunit_main",
         "@com_google_absl//absl/strings",
     ],
@@ -334,6 +300,7 @@ mozc_cc_test(
     size = "small",
     srcs = ["text_normalizer_test.cc"],
     deps = [
+        ":port",
         ":text_normalizer",
         "//testing:gunit_main",
         "@com_google_absl//absl/strings",
@@ -375,6 +342,7 @@ mozc_cc_library(
         "//:__subpackages__",
     ],
     deps = [
+        ":port",
         ":util",
         "//base/strings:pfchar",
         "@com_google_absl//absl/base:core_headers",
@@ -422,6 +390,7 @@ mozc_cc_library(
     hdrs = ["environ_mock.h"],
     deps = [
         ":environ",
+        "@com_google_absl//absl/container:flat_hash_map",
         "@com_google_absl//absl/strings:string_view",
     ],
 )
@@ -485,6 +454,7 @@ mozc_cc_test(
     deps = [
         ":file_stream",
         ":file_util",
+        ":port",
         ":thread",
         ":util",
         "//base/file:temp_dir",
@@ -544,6 +514,7 @@ mozc_cc_test(
         ":environ_mock",
         ":file_util",
         ":file_util_mock",
+        ":port",
         ":system_util",
         "//testing:gunit_main",
     ],
@@ -555,10 +526,10 @@ mozc_cc_library(
     hdrs = ["android_util.h"],
     visibility = ["//visibility:private"],
     deps = [
-        ":util",
-        "@com_google_absl//absl/base:config",
         "@com_google_absl//absl/base:core_headers",
-        "@com_google_absl//absl/log:check",
+        "@com_google_absl//absl/base:no_destructor",
+        "@com_google_absl//absl/container:flat_hash_map",
+        "@com_google_absl//absl/strings",
         "@com_google_absl//absl/synchronization",
     ],
 )
@@ -571,7 +542,6 @@ mozc_cc_test(
     deps = [
         ":android_util",
         ":port",
-        ":util",
         "//testing:gunit_main",
         "//testing:test_peer",
     ],
@@ -586,7 +556,9 @@ mozc_cc_library(
     ],
     visibility = ["//:__subpackages__"],
     deps = [
+        ":const",
         ":file_util",
+        ":port",
         ":system_util",
         ":vlog",
         "//base/strings:pfchar",
@@ -596,7 +568,6 @@ mozc_cc_library(
     ] + mozc_select(
         macos = ["//base/mac:mac_process"],
         windows = [
-            ":const",
             "//base/win32:wide_char",
             "@com_microsoft_wil//:wil",
         ],
@@ -698,6 +669,7 @@ mozc_cc_library(
     deps = [
         ":file_stream",
         ":file_util",
+        ":port",
         ":system_util",
         "@com_google_absl//absl/base:no_destructor",
         "@com_google_absl//absl/container:flat_hash_map",
@@ -720,6 +692,7 @@ mozc_cc_test(
     deps = [
         ":config_file_stream",
         ":file_util",
+        ":port",
         ":system_util",
         "//testing:gunit_main",
         "//testing:mozctest",

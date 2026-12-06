@@ -45,7 +45,6 @@
 #include "absl/strings/string_view.h"
 #include "absl/types/span.h"
 #include "base/port.h"
-#include "base/strings/assign.h"
 #include "base/text_normalizer.h"
 #include "base/util.h"
 #include "base/version.h"
@@ -119,8 +118,7 @@ void FillCandidateWord(const converter::Candidate& segment_candidate,
       candidate_word_proto->add_attributes(commands::DELETABLE);
     }
   }
-  if (segment_candidate.attributes &
-      converter::Attribute::SPELLING_CORRECTION) {
+  if (segment_candidate.attributes & converter::Attribute::READING_CORRECTION) {
     candidate_word_proto->add_attributes(commands::SPELLING_CORRECTION);
   }
   if (segment_candidate.attributes & converter::Attribute::TYPING_CORRECTION) {
@@ -409,9 +407,9 @@ bool FillFooter(const commands::Category category,
   // Show the build number on the footer label for debugging when the build
   // configuration is official dev channel.
   if (show_build_number) {
-#if defined(CHANNEL_DEV) && defined(GOOGLE_JAPANESE_INPUT_BUILD)
-    FillSubLabel(footer);
-#endif  // CHANNEL_DEV && GOOGLE_JAPANESE_INPUT_BUILD
+    if constexpr (port::IsChannelDev() && port::IsGoogleOfficialBuild()) {
+      FillSubLabel(footer);
+    }
   }
 
   return true;
@@ -426,10 +424,10 @@ bool AddSegment(const absl::string_view key, const absl::string_view value,
   if (segment_type_mask & PREEDIT) {
     normalized_value = TextNormalizer::NormalizeText(value);
   } else if (segment_type_mask & CONVERSION) {
-    strings::Assign(normalized_value, value);
+    normalized_value = value;
   } else {
     LOG(WARNING) << "Unknown segment type" << segment_type_mask;
-    strings::Assign(normalized_value, value);
+    normalized_value = value;
   }
 
   if (normalized_value.empty()) {

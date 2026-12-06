@@ -46,6 +46,8 @@
 #include "absl/strings/str_format.h"
 #include "absl/strings/str_split.h"
 #include "absl/strings/string_view.h"
+#include "absl/time/clock.h"
+#include "absl/time/time.h"
 #include "base/container/tuple.h"
 #include "base/file/temp_dir.h"
 #include "base/file_util.h"
@@ -662,6 +664,18 @@ TEST_F(UserDictionaryTest, TestKeyNormalization) {
     entry->set_value("Gboard");
     entry->set_pos(user_dictionary::UserDictionary::NO_POS);
 
+    // Combining voiced sound mark and separate voiced sound mark will be
+    // normalized to precomposed hiragana.
+    entry = dic->add_entries();
+    entry->set_key("ｻ\u3099ｶﾅ");
+    entry->set_value("青青");
+    entry->set_pos(user_dictionary::UserDictionary::NO_POS);
+
+    entry = dic->add_entries();
+    entry->set_key("サ゛カナ");
+    entry->set_value("魚");
+    entry->set_pos(user_dictionary::UserDictionary::NO_POS);
+
     user_dic->Load(storage);
   }
 
@@ -678,6 +692,10 @@ TEST_F(UserDictionaryTest, TestKeyNormalization) {
 
   EXPECT_EQ(LookupExact("じーぼーど", *user_dic).size(), 1);
   EXPECT_EQ(LookupExact("ジーボード", *user_dic).size(), 0);
+
+  EXPECT_EQ(LookupExact("ざかな", *user_dic).size(), 2);
+  EXPECT_EQ(LookupExact("ｻ\u3099ｶﾅ", *user_dic).size(), 0);
+  EXPECT_EQ(LookupExact("サ゛カナ", *user_dic).size(), 0);
 }
 
 TEST_F(UserDictionaryTest, AsyncLoadTest) {
@@ -745,6 +763,11 @@ TEST_F(UserDictionaryTest, ConsecutiveReloadTest) {
       entry->set_value(absl::StrFormat("value_%d_%d", i, j));
       entry->set_pos(user_dictionary::UserDictionary::NOUN);
     }
+
+    // Wait briefly so that the new file gets a distinct modification timestamp
+    // on Windows, where the ~15.6 ms timestamp resolution comes from the time
+    // source used by the I/O subsystem rather than a filesystem limitation.
+    absl::SleepFor(absl::Milliseconds(20));
 
     const std::string tmp_filename = absl::StrCat(filename, ".tmp");
     EXPECT_OK(FileUtil::SetContents(tmp_filename, storage.SerializeAsString()));

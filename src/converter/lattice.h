@@ -45,6 +45,10 @@ namespace mozc {
 
 class Lattice {
  public:
+  // Returns a thread-local Lattice instance for reuse on platforms where
+  // the converter runs persistently on the same thread.
+  static Lattice& GetThreadLocal();
+
   Lattice() : node_allocator_(std::make_unique<NodeAllocator>()) {}
 
   NodeAllocator* node_allocator() const { return node_allocator_.get(); }
@@ -104,6 +108,11 @@ class Lattice {
 
   // Dump the best path and the path that contains the designated string.
   std::string DebugString() const;
+
+  template <typename Sink>
+  friend void AbslStringify(Sink& sink, const Lattice& lattice) {
+    sink.Append(lattice.DebugString());
+  }
 
  private:
   // clear all lattice and nodes allocated with NewNode method

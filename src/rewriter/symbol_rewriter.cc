@@ -45,8 +45,8 @@
 #include "absl/strings/str_cat.h"
 #include "absl/strings/string_view.h"
 #include "base/japanese_util.h"
-#include "base/strings/assign.h"
 #include "base/strings/japanese.h"
+#include "base/strings/unicode.h"
 #include "base/util.h"
 #include "base/vlog.h"
 #include "converter/attribute.h"
@@ -105,8 +105,7 @@ std::string GetDescription(const absl::string_view value,
 
 // return true key has no-hiragana
 bool IsSymbol(const absl::string_view key) {
-  for (ConstChar32Iterator iter(key); !iter.Done(); iter.Next()) {
-    const char32_t codepoint = iter.Get();
+  for (const char32_t codepoint : Utf8AsChars32(key)) {
     if (codepoint >= 0x3041 && codepoint <= 0x309F) {  // hiragana
       return false;
     }
@@ -118,8 +117,8 @@ bool IsSymbol(const absl::string_view key) {
 void ExpandSpace(Segment* segment) {
   auto insert_candidate = [segment](int base, absl::string_view value) {
     auto c = std::make_unique<converter::Candidate>(segment->candidate(base));
-    strings::Assign(c->value, value);
-    strings::Assign(c->content_value, value);
+    c->value = value;
+    c->content_value = value;
     // Boundary is invalidated and unnecessary for space.
     c->inner_segment_boundary.clear();
     segment->insert_candidate(base + 1, std::move(c));
@@ -353,18 +352,13 @@ bool SymbolRewriter::RewriteEachCandidate(const ConversionRequest& request,
 
 bool SymbolRewriter::RewriteEntireCandidate(const ConversionRequest& request,
                                             Segments* segments) const {
-  const size_t segments_size = segments->conversion_segments_size();
-  if (segments_size == 0) {
+  if (!RewriterUtil::CanRewriteWholeConversion(request, *segments)) {
     return false;
   }
 
   const bool enable_multi_segment = request.request()
                                         .decoder_experiment_params()
                                         .enable_multi_segment_candidate();
-  if (!enable_multi_segment && segments_size != 1) {
-    return false;
-  }
-
   const absl::string_view key = enable_multi_segment
                                     ? request.key()
                                     : segments->conversion_segment(0).key();
@@ -376,8 +370,7 @@ bool SymbolRewriter::RewriteEntireCandidate(const ConversionRequest& request,
   const int32_t promotion_size = request.request()
                                      .decoder_experiment_params()
                                      .symbol_rewriter_promotion_size();
-  const size_t converted_segment_count =
-      enable_multi_segment ? segments_size : 1;
+  const size_t converted_segment_count = segments->conversion_segments_size();
   // Multi-segment symbols (e.g., "->", "!=") should be boosted to the top
   // (offset 0) so that the candidate is immediately visible. For single-segment
   // symbols, use the default offset to avoid demoting regular candidates.

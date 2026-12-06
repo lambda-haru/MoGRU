@@ -562,7 +562,7 @@ message Capability {
       [default = NO_TEXT_DELETION_CAPABILITY];
 }
 
-// Next ID: 158
+// Next ID: 162
 // Bundles together some Android experiment flags so that they can be easily
 // retrieved throughout the native code.  These flags are generally specific to
 // the decoder, and are made available when the decoder is initialized.
@@ -579,6 +579,20 @@ message DecoderExperimentParams {
   }
   // Bitmap of enabled variation character types.
   optional uint32 variation_character_types = 8 [default = 0];
+
+  // If true, the system dictionary does not expand the keys for the kana
+  // modifier insensitive lookup (e.g. "かつこう" -> "学校"), i.e., no
+  // candidates with KEY_EXPANDED_IN_DICTIONARY are generated. This does not
+  // change ConversionRequest::IsKanaModifierInsensitiveConversion() nor the
+  // kana modifier insensitive corrections of the typing corrector.
+  optional bool disable_kana_modifier_insensitive_dictionary_lookup = 160
+      [default = false];
+
+  // Minimum key length (in characters) to run the typing correction in mixed
+  // conversion. When zero or negative, 3 is used. For keys shorter than 3
+  // characters, only corrections are used, not completions (see also
+  // typing_completion_start_length).
+  optional int32 typing_correction_min_key_length = 161 [default = 0];
 
   // Enables final results reranking against literal results.
   // If zero, the previous implementation is used.
@@ -597,8 +611,6 @@ message DecoderExperimentParams {
   // the maximum number of typing corrections used for query lookup.
   // When zero, typing_correction is not used.
   optional int32 typing_correction_apply_user_history_size = 85 [default = 0];
-
-  optional bool disable_zero_query_suffix_prediction = 36 [default = false];
 
   // Changes the size of history with character coverage.
   optional int32 user_history_prediction_max_char_coverage = 82 [default = 0];
@@ -672,10 +684,7 @@ message DecoderExperimentParams {
 
   // Transition cost bonus for particle omission (e.g. "さかなくう" ->
   // "魚食う"). This is used for experiments to improve core LM conversion.
-  optional int32 particle_omission_transition_cost_bonus = 150 [default = 0];
-
-  // Use precomputed top transitions in NgramFst::NextTopStates.
-  optional bool ngram_use_precomputed_top_states = 151 [default = false];
+  optional int32 particle_omission_transition_cost_bonus = 150 [default = 1000];
 
   // If true, suppresses calling the converter (ConverterInterface) in
   // RealtimeDecoder.
@@ -692,6 +701,11 @@ message DecoderExperimentParams {
   // If true, enables day-of-week zero-query prediction after committing a date
   // expression (e.g., "9/16" -> " (水)").
   optional bool enable_weekday_zero_query_prediction = 157 [default = false];
+
+  // Bit fields to disable individual feature groups of
+  // UserSegmentHistoryRewriter for ablation experiments. 0 keeps the current
+  // behavior. See UserSegmentHistoryRewriter::Mode for the bit definitions.
+  optional int32 disable_user_segment_history_rewriter_mode = 158 [default = 0];
 }
 
 // Clients' request to the server.

@@ -39,6 +39,7 @@
 #include "absl/flags/declare.h"
 #include "absl/flags/flag.h"
 #include "absl/log/check.h"
+#include "base/port.h"
 #include "composer/key_parser.h"
 #include "composer/table.h"
 #include "config/config_handler.h"
@@ -73,12 +74,12 @@ std::string GetComposition(const commands::Command& command) {
 }
 
 void InitSessionToPrecomposition(session::Session* session) {
-#ifdef _WIN32
-  // Session is created with direct mode on Windows
-  // Direct status
-  commands::Command command;
-  session->IMEOn(&command);
-#endif  // _WIN32
+  if constexpr (port::IsWindows()) {
+    // Session is created with direct mode on Windows
+    // Direct status
+    commands::Command command;
+    session->IMEOn(&command);
+  }
 }
 
 }  // namespace
@@ -221,13 +222,13 @@ TEST_F(SessionRegressionTest,
     EXPECT_FALSE(command.output().has_result());
 
     EXPECT_TRUE(SendKey("a", &command));
-#if __APPLE__
-    // The MacOS default short cut of F10 is DisplayAsHalfAlphanumeric.
-    // It does not start the conversion so output does not have any result.
-    EXPECT_FALSE(command.output().has_result());
-#else   // __APPLE__
-    EXPECT_TRUE(command.output().has_result());
-#endif  // __APPLE__
+    if constexpr (port::IsAppleBase()) {
+      // The MacOS default short cut of F10 is DisplayAsHalfAlphanumeric.
+      // It does not start the conversion so output does not have any result.
+      EXPECT_FALSE(command.output().has_result());
+    } else {
+      EXPECT_TRUE(command.output().has_result());
+    }
     EXPECT_EQ(command.output().status().mode(), commands::HIRAGANA);
     EXPECT_EQ(command.output().mode(), commands::HIRAGANA);  // obsolete
   }

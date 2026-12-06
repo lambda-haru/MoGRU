@@ -209,13 +209,8 @@ class Composition final {
   // after it are inserted. Returns true if any chunk was modified.
   bool SeparateChunksAtRawBoundaries(absl::Span<const size_t> raw_boundaries);
 
-  friend bool operator==(const Composition& lhs, const Composition& rhs) {
-    return std::tie(lhs.table_, lhs.chunks_, lhs.input_t12r_) ==
-           std::tie(rhs.table_, rhs.chunks_, rhs.input_t12r_);
-  }
-  friend bool operator!=(const Composition& lhs, const Composition& rhs) {
-    return !(lhs == rhs);
-  }
+  friend bool operator==(const Composition& lhs,
+                         const Composition& rhs) = default;
 
   template <typename Sink>
   friend void AbslStringify(Sink& sink, const Composition& composition) {

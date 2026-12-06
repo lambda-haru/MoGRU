@@ -33,8 +33,14 @@ jobs:
           path: src/third_party_cache
           key: update_deps-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('src/build_tools/update_deps.py') }}
 
+      # update_deps.py needs Python 3.14+ to use the smaller Zstandard archives.
+      - name: Set up Python
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0  # v7.1.0
+        with:
+          python-version: '3.14'
+
       - name: Install Dependencies
-        shell: cmd
+        shell: pwsh
         working-directory: .\src
         # This command uses src/third_party_cache as the download cache.
         run: |
@@ -60,7 +66,7 @@ jobs:
 
       - name: Build Qt
         if: steps.qt-cache.outputs.cache-hit != 'true'
-        shell: cmd
+        shell: pwsh
         working-directory: .\src
         run: |
           python build_tools/build_qt.py --release --confirm_license
@@ -68,10 +74,10 @@ jobs:
       # This is needed only for GitHub Actions where free disk space is quite limited.
       - name: Delete Qt src to save disk space
         if: steps.qt-cache.outputs.cache-hit != 'true'
-        shell: cmd
+        shell: pwsh
         working-directory: .\src
         run: |
-          rmdir third_party\qt_src /s /q
+          Remove-Item third_party\qt_src -Recurse -Force
 
       - name: Save Qt build cache
         if: steps.qt-cache.outputs.cache-hit != 'true'
@@ -81,7 +87,7 @@ jobs:
           key: ${{ steps.qt-cache.outputs.cache-primary-key }}
 
       - name: build artifacts
-        shell: cmd
+        shell: pwsh
         working-directory: .\src
         env:
           ANDROID_NDK_HOME: ""
@@ -127,8 +133,14 @@ jobs:
           path: src/third_party_cache
           key: update_deps-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('src/build_tools/update_deps.py') }}
 
+      # update_deps.py needs Python 3.14+ to use the smaller Zstandard archives.
+      - name: Set up Python
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0  # v7.1.0
+        with:
+          python-version: '3.14'
+
       - name: Install Dependencies
-        shell: cmd
+        shell: pwsh
         working-directory: .\src
         # This command uses src/third_party_cache as the download cache.
         run: |
@@ -154,7 +166,7 @@ jobs:
 
       - name: Build Qt
         if: steps.qt-cache.outputs.cache-hit != 'true'
-        shell: cmd
+        shell: pwsh
         working-directory: .\src
         run: |
           python build_tools/build_qt.py --release --confirm_license
@@ -162,10 +174,10 @@ jobs:
       # This is needed only for GitHub Actions where free disk space is quite limited.
       - name: Delete Qt src to save disk space
         if: steps.qt-cache.outputs.cache-hit != 'true'
-        shell: cmd
+        shell: pwsh
         working-directory: .\src
         run: |
-          rmdir third_party\qt_src /s /q
+          Remove-Item third_party\qt_src -Recurse -Force
 
       - name: Save Qt build cache
         if: steps.qt-cache.outputs.cache-hit != 'true'
@@ -175,7 +187,7 @@ jobs:
           key: ${{ steps.qt-cache.outputs.cache-primary-key }}
 
       - name: build artifacts
-        shell: cmd
+        shell: pwsh
         working-directory: .\src
         env:
           ANDROID_NDK_HOME: ""
@@ -221,15 +233,21 @@ jobs:
           path: src/third_party_cache
           key: update_deps-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('src/build_tools/update_deps.py') }}
 
+      # update_deps.py needs Python 3.14+ to use the smaller Zstandard archives.
+      - name: Set up Python
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0  # v7.1.0
+        with:
+          python-version: '3.14'
+
       - name: Install Dependencies
-        shell: cmd
+        shell: pwsh
         working-directory: .\src
         # This command uses src/third_party_cache as the download cache.
         run: |
           python build_tools/update_deps.py
 
       - name: runtests
-        shell: cmd
+        shell: pwsh
         working-directory: .\src
         env:
           ANDROID_NDK_HOME: ""
@@ -238,10 +256,10 @@ jobs:
 
       - name: Collect failing test logs
         if: failure()
-        shell: cmd
+        shell: pwsh
         working-directory: .\src
         run: |
-          python build_tools\collect_test_logs.py --bep bep.jsonl --out "%GITHUB_WORKSPACE%\test_logs"
+          python build_tools\collect_test_logs.py --bep bep.jsonl --out "$env:GITHUB_WORKSPACE\test_logs"
 
       - name: Upload failing test logs
         if: failure()
@@ -269,15 +287,21 @@ jobs:
           path: src/third_party_cache
           key: update_deps-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('src/build_tools/update_deps.py') }}
 
+      # update_deps.py needs Python 3.14+ to use the smaller Zstandard archives.
+      - name: Set up Python
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0  # v7.1.0
+        with:
+          python-version: '3.14'
+
       - name: Install Dependencies
-        shell: cmd
+        shell: pwsh
         working-directory: .\src
         # This command uses src/third_party_cache as the download cache.
         run: |
           python build_tools/update_deps.py
 
       - name: runtests
-        shell: cmd
+        shell: pwsh
         working-directory: .\src
         env:
           ANDROID_NDK_HOME: ""
@@ -286,10 +310,10 @@ jobs:
 
       - name: Collect failing test logs
         if: failure()
-        shell: cmd
+        shell: pwsh
         working-directory: .\src
         run: |
-          python build_tools\collect_test_logs.py --bep bep.jsonl --out "%GITHUB_WORKSPACE%\test_logs"
+          python build_tools\collect_test_logs.py --bep bep.jsonl --out "$env:GITHUB_WORKSPACE\test_logs"
 
       - name: Upload failing test logs
         if: failure()
@@ -320,8 +344,14 @@ jobs:
           path: src/third_party_cache
           key: update_deps-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('src/build_tools/update_deps.py') }}
 
+      # update_deps.py needs Python 3.14+ to use the smaller Zstandard archives.
+      - name: Set up Python
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0  # v7.1.0
+        with:
+          python-version: '3.14'
+
       - name: Install Dependencies
-        shell: cmd
+        shell: pwsh
         working-directory: .\src
         # This command uses src/third_party_cache as the download cache.
         run: |
@@ -348,8 +378,14 @@ jobs:
           path: src/third_party_cache
           key: update_deps-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('src/build_tools/update_deps.py') }}
 
+      # update_deps.py needs Python 3.14+ to use the smaller Zstandard archives.
+      - name: Set up Python
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0  # v7.1.0
+        with:
+          python-version: '3.14'
+
       - name: Install Dependencies
-        shell: cmd
+        shell: pwsh
         working-directory: .\src
         # This command uses src/third_party_cache as the download cache.
         run: |
